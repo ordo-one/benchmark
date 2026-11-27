@@ -69,6 +69,7 @@ import PackagePlugin
         let runCount = argumentExtractor.extractOption(named: "run-count")
         let relative = argumentExtractor.extractFlag(named: "relative")
         let range = argumentExtractor.extractFlag(named: "range")
+        let ignoreThresholdUpdatesWithinTolerance = argumentExtractor.extractFlag(named: "ignore-threshold-updates-within-tolerance")
         let groupingToUse = argumentExtractor.extractOption(named: "grouping")
         let metricsToUse = argumentExtractor.extractOption(named: "metric")
         let timeUnits = argumentExtractor.extractOption(named: "time-units")
@@ -401,6 +402,17 @@ import PackagePlugin
                 let usesExistingBaseline = positionalArguments.count > 0
                 if usesExistingBaseline {
                     shouldBuildTargets = false
+                }
+                if ignoreThresholdUpdatesWithinTolerance > 0 {
+                    // The tolerances are set in the benchmarks' code, so they must be built and run,
+                    // and a relative or range threshold has its own way of absorbing variation.
+                    guard !usesExistingBaseline, relative == 0, range == 0 else {
+                        print(
+                            "--ignore-threshold-updates-within-tolerance cannot be combined with a stored baseline, --relative or --range."
+                        )
+                        throw MyError.invalidArgument
+                    }
+                    args.append("--ignore-threshold-updates-within-tolerance")
                 }
                 let requestedRunCount = runCount.first.flatMap { Int($0) } ?? 1
                 /// These update the run count to 5 by default if it's set to 1.

@@ -85,6 +85,13 @@ struct BenchmarkTool: AsyncParsableCommand {
     @Flag(name: .long, help: "True if we should add min-max range thresholds to the static files in thresholds update.")
     var wantsRangeThresholds = false
 
+    @Flag(
+        name: .long,
+        help:
+            "True if thresholds update should ignore an update to a stored threshold when the new results are still within the benchmark's tolerances of it."
+    )
+    var ignoreThresholdUpdatesWithinTolerance = false
+
     @Flag(name: .long, help: "True if we should suppress output")
     var quiet: Bool = false
 
