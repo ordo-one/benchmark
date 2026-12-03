@@ -291,10 +291,32 @@ extension BenchmarkTool {
                 /// If runNumber is zero that'd mean this is not part of a multi-run benchmark,
                 /// so we'll still try to update thresholds instead of overriding them.
                 if runNumber == 1 || !wantsRelativeOrRange {
+                    /// With `ignoreThresholdUpdatesWithinTolerance`, an update to a stored threshold is ignored
+                    /// when the new results are still within the benchmark's tolerances of it, so an update
+                    /// only changes what `thresholds check` would have reported.
+                    var storedThresholds: [BenchmarkMetric: BenchmarkThreshold]?
+                    if ignoreThresholdUpdatesWithinTolerance, case .file(let path) = self.outputPath(fileName: fileName) {
+                        storedThresholds = Self.makeBenchmarkThresholds(path: path, benchmarkIdentifier: key)
+                    }
+
                     for values in results {
-                        outputResults[values.metric] = .absolute(
-                            Int(values.statistics.histogram.valueAtPercentile(90.0))
-                        )
+                        if ignoreThresholdUpdatesWithinTolerance {
+                            let tolerances = baseline.thresholdsForBenchmarks(
+                                benchmarks,
+                                name: key.name,
+                                target: key.target,
+                                metric: values.metric,
+                                defaultThresholds: BenchmarkThresholds.strict
+                            )
+                            outputResults[values.metric] = values.p90ThresholdToStore(
+                                existing: storedThresholds?[values.metric],
+                                tolerances: tolerances
+                            )
+                        } else {
+                            outputResults[values.metric] = .absolute(
+                                Int(values.statistics.histogram.valueAtPercentile(90.0))
+                            )
+                        }
                     }
 
                 } else {

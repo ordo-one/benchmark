@@ -704,6 +704,32 @@ public struct BenchmarkResult: Codable, Comparable, Equatable {
 
         return thresholdResults
     }
+
+    /// The p90 threshold that `thresholds update` stores for this result when it should ignore updates
+    /// within tolerance.
+    ///
+    /// A result within `tolerances` of `existing` keeps `existing`, so a run that only shifted a count by
+    /// less than the benchmark allows does not rewrite the file. A result outside the tolerances, and a
+    /// metric with no existing threshold, store the new p90.
+    ///
+    /// - Parameters:
+    ///   - existing: The threshold currently stored for this metric, or `nil` if there is none.
+    ///   - tolerances: The tolerances `thresholds check` applies to this metric, from the benchmark's
+    ///     `Configuration.thresholds`.
+    /// - Returns: `existing` if this result is within `tolerances` of it, otherwise an absolute threshold
+    ///   holding this result's p90.
+    public func p90ThresholdToStore(
+        existing: BenchmarkThreshold?,
+        tolerances: BenchmarkThresholds
+    ) -> BenchmarkThreshold {
+        if let existing {
+            let deviations = deviationsAgainstAbsoluteThresholds(thresholds: tolerances, p90Threshold: existing)
+            if deviations.regressions.isEmpty && deviations.improvements.isEmpty {
+                return existing
+            }
+        }
+        return .absolute(Int(statistics.histogram.valueAtPercentile(90.0)))
+    }
 }
 
 @_documentation(visibility: internal)
