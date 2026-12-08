@@ -17,8 +17,8 @@ import Glibc
 #elseif canImport(Musl)
 import Musl
 #endif
-import SystemPackage
 import Synchronization
+import SystemPackage
 
 final class OperatingSystemStatsProducer {
     var nsPerSchedulerTick: Int
