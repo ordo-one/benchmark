@@ -20,17 +20,13 @@ import Musl
 import Synchronization
 import SystemPackage
 
-/// `@unchecked Sendable`: what the sampling thread shares with the benchmark thread is in
-/// `sampling`, behind a `Mutex`. The other properties are set before sampling starts and only
-/// used by the benchmark thread.
-final class OperatingSystemStatsProducer: @unchecked Sendable {
-    var nsPerSchedulerTick: Int
-    var pageSize: Int
+final class OperatingSystemStatsProducer: Sendable {
+    let nsPerSchedulerTick: Int
+    let pageSize: Int
 
     let semaphore = DispatchSemaphore(value: 0)
     /// Written by the sampling thread, read by the benchmark thread.
     let sampling = Mutex(SamplingState())
-    var metrics: Set<BenchmarkMetric>?
 
     enum RunState {
         case running
@@ -44,6 +40,7 @@ final class OperatingSystemStatsProducer: @unchecked Sendable {
         var peakMemoryResident: Int = 0
         var peakMemoryVirtual: Int = 0
         var sampleRate: Int = 10_000
+        var metrics: Set<BenchmarkMetric>?
         var runState: RunState = .running
     }
 
@@ -116,11 +113,12 @@ final class OperatingSystemStatsProducer: @unchecked Sendable {
     }
 
     func configureMetrics(_ metrics: Set<BenchmarkMetric>) {
-        self.metrics = metrics
+        sampling.withLock { $0.metrics = metrics }
     }
 
     func makeOperatingSystemStats() -> OperatingSystemStats {
-        guard let metrics else {
+        let state = sampling.withLock { $0 }
+        guard let metrics = state.metrics else {
             return .init()
         }
 
@@ -135,7 +133,6 @@ final class OperatingSystemStatsProducer: @unchecked Sendable {
         if metrics.contains(.threads) || metrics.contains(.threadsRunning) || metrics.contains(.peakMemoryResident)
             || metrics.contains(.peakMemoryResidentDelta) || metrics.contains(.peakMemoryVirtual)
         {
-            let state = sampling.withLock { $0 }
             threads = state.peakThreads
             threadsRunning = state.peakThreadsRunning
             peakResident = state.peakMemoryResident
