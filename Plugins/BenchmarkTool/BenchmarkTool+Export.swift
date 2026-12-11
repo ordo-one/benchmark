@@ -178,6 +178,12 @@ extension BenchmarkTool {
     func exportResults(baseline: BenchmarkBaseline) throws {
         let baselineName = baseline.baselineName
         switch format {
+        case .markdown where markdownReportToFile:
+            let report = ReportBuffer()
+            ReportOutput.$buffer.withValue(report) {
+                prettyPrint(baseline, header: "Baseline '\(baselineName)'")
+            }
+            try write(exportData: report.contents, fileName: cleanupStringForShellSafety("\(baselineName).md"))
         case .text, .markdown:
             prettyPrint(baseline, header: "Baseline '\(baselineName)'")
         case .influx:

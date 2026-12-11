@@ -25,7 +25,7 @@ swift package benchmark  --filter "Sc.*" --path stdout --format histogramPercent
 ### Streaming Text formats
 
 - term `text`: The default output, displaying a textual grid of information for your benchmarks, suitable for use in the console. 
-- term `markdown`: The same content as `text`, but extended with explicit markdown support, suitable for use as output from e.g. a GitHub workflow action.
+- term `markdown`: The same content as `text`, but extended with explicit markdown support, suitable for use as output from e.g. a GitHub workflow action. Printed to stdout by default; with `--path <dir>` it is written to `<baseline>.md` in that directory instead. While markdown goes to stdout, the plugin prints no warnings, so the output can be redirected to a file as is.
 
 The default text output from Benchmark is oriented around [the five-number summary](https://en.wikipedia.org/wiki/Five-number_summary) percentiles, plus the last decile (`p90`) and the last percentile (`p99`) - it's thus a variation of a [seven-figure summary](https://en.wikipedia.org/wiki/Seven-number_summary) with the focus on the 'bad' end of results (as those are what we typically care about addressing).
 The output streams to the terminal, allowing you to easily capture it to write to a file or preserve in an environment variable, which can be useful in continuous integration scenarios.
