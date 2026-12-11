@@ -36,17 +36,33 @@ extension BenchmarkTool {
         path: String,
         benchmarkIdentifier: BenchmarkIdentifier
     ) -> [BenchmarkMetric: BenchmarkThreshold]? {
-        var path = FilePath(path)
-        if path.isAbsolute {
-            path.append("\(benchmarkIdentifier.target).\(benchmarkIdentifier.name).p90.json")
-        } else {
+        var directory = FilePath(path)
+        if !directory.isAbsolute {
             var cwdPath = FilePath(FileManager.default.currentDirectoryPath)
-            cwdPath.append(path.components)
-            cwdPath.append("\(benchmarkIdentifier.target).\(benchmarkIdentifier.name).p90.json")
-            path = cwdPath
+            cwdPath.append(directory.components)
+            directory = cwdPath
         }
 
-        return makeBenchmarkThresholds(path: path, benchmarkIdentifier: benchmarkIdentifier)
+        // `thresholds update` writes the slugified file name. Fall back to the unslugified one, where a `/`
+        // in the benchmark name is a subdirectory, so thresholds laid out that way to work around #373 still load.
+        let fileNames = [
+            p90ThresholdsFileName(for: benchmarkIdentifier),
+            "\(benchmarkIdentifier.target).\(benchmarkIdentifier.name).p90.json",
+        ]
+        for fileName in fileNames {
+            var path = directory
+            path.append(fileName)
+            if let thresholds = makeBenchmarkThresholds(path: path, benchmarkIdentifier: benchmarkIdentifier) {
+                return thresholds
+            }
+        }
+        return nil
+    }
+
+    /// The name of the p90 thresholds file for a benchmark, as `thresholds update` writes it and `thresholds check` reads it:
+    /// `target.benchmarkName.p90.json`, with `/` and spaces replaced by `_`.
+    static func p90ThresholdsFileName(for benchmarkIdentifier: BenchmarkIdentifier) -> String {
+        cleanupStringForShellSafety("\(benchmarkIdentifier.target).\(benchmarkIdentifier.name).p90.json")
     }
 
     /// `makeBenchmarkThresholds` is a convenience function for reading p90 static thresholds that previously have been exported with `metricP90AbsoluteThresholds`

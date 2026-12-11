@@ -278,7 +278,7 @@ extension BenchmarkTool {
             jsonEncoder.outputFormatting = [.prettyPrinted, .sortedKeys]
 
             try baseline.results.forEach { key, results in
-                let fileName = cleanupStringForShellSafety("\(key.target).\(key.name).p90.json")
+                let fileName = Self.p90ThresholdsFileName(for: key)
 
                 var outputResults: [BenchmarkMetric: BenchmarkThreshold] = [:]
 
