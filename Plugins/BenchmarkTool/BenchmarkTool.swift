@@ -73,6 +73,11 @@ struct BenchmarkTool: AsyncParsableCommand {
     @Option(name: .long, help: "The path to export to or read thresholds from")
     var path: String?
 
+    /// `--format markdown` with `--path` writes the report to `<baseline>.md` there instead of to stdout.
+    var markdownReportToFile: Bool {
+        format == .markdown && path != nil && path != "stdout"
+    }
+
     @Option(name: .long, help: "The name of the new benchmark target to create")
     var targetName: String?
 
@@ -481,8 +486,10 @@ struct BenchmarkTool: AsyncParsableCommand {
         // and silence those warnings in that case (the child's fatal-metric abort is never silenced).
         let machineOutputToStdout: Bool
         switch format {
-        case .text, .markdown:
+        case .text:
             machineOutputToStdout = false
+        case .markdown:
+            machineOutputToStdout = !markdownReportToFile
         default:
             machineOutputToStdout = self.path == "stdout"
         }

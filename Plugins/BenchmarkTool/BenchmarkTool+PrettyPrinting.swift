@@ -10,6 +10,7 @@
 
 import Benchmark
 import BenchmarkShared
+import Synchronization
 import SystemPackage
 import TextTable
 
@@ -25,16 +26,48 @@ extension OutputFormat {
     }
 }
 
+/// Collects the report the pretty printers write, so a markdown report can be written to a file instead of stdout.
+final class ReportBuffer: Sendable {
+    private let text = Mutex("")
+
+    func append(_ string: String) {
+        text.withLock { $0 += string }
+    }
+
+    var contents: String {
+        text.withLock { $0 }
+    }
+}
+
+enum ReportOutput {
+    /// While set, the pretty printers append to this buffer instead of printing.
+    @TaskLocal static var buffer: ReportBuffer?
+}
+
 extension BenchmarkTool {
+    private func emit(_ string: String, terminator: String = "\n") {
+        if let buffer = ReportOutput.buffer {
+            buffer.append(string + terminator)
+        } else {
+            Swift.print(string, terminator: terminator)
+        }
+    }
+
+    private func emit<T>(_ table: TextTable<T>, _ data: [T]) {
+        if let rendered = table.string(for: data, style: format.tableStyle) {
+            emit(rendered)
+        }
+    }
+
     private func printMarkdown(_ markdown: String, terminator: String = "\n") {
         if format == .markdown {
-            print(markdown, terminator: terminator)
+            emit(markdown, terminator: terminator)
         }
     }
 
     private func printText(_ markdown: String, terminator: String = "\n") {
         if format == .text {
-            print(markdown, terminator: terminator)
+            emit(markdown, terminator: terminator)
         }
     }
 
@@ -62,17 +95,17 @@ extension BenchmarkTool {
 
     private func printMachine(_ machine: BenchmarkMachine, _ header: String) {
         let separator = String(repeating: "=", count: machine.kernelVersion.count)
-        print("")
+        emit("")
         printMarkdown("## ", terminator: "")
         printText(separator)
-        print(header)
+        emit(header)
         printText(separator)
-        print("")
+        emit("")
         printMarkdown("```")
-        print(
+        emit(
             "Host '\(machine.hostname)' with \(machine.processors) '\(machine.processorType)' processors with \(machine.memory) GB memory, running:"
         )
-        print("\(machine.kernelVersion)")
+        emit("\(machine.kernelVersion)")
         printMarkdown("```")
         printText("")
     }
@@ -185,10 +218,10 @@ extension BenchmarkTool {
         }
 
         printMarkdown("### ", terminator: "")
-        print("\(key)")
+        emit("\(key)")
         printMarkdown("")
 
-        table.print(scaledResults, style: format.tableStyle)
+        emit(table, scaledResults)
     }
 
     func prettyPrint(
@@ -221,9 +254,9 @@ extension BenchmarkTool {
                         if firstOutput {
                             printMarkdown("## ", terminator: "")
                             printText(separator)
-                            print("\(target)")
+                            emit("\(target)")
                             printText(separator)
-                            print("")
+                            emit("")
                             firstOutput = false
                         }
                         _prettyPrint(title: "Metric", key: benchmarkName, results: results, width: width)
@@ -264,7 +297,7 @@ extension BenchmarkTool {
             "Comparing results between '\(currentBaseline.baselineName)' and '\(baseline.baselineName)'"
         )
         if currentBaseline.machine != baseline.machine {
-            print("Warning: Machine configuration is different when comparing baselines, other config:")
+            emit("Warning: Machine configuration is different when comparing baselines, other config:")
             printMachine(currentBaseline.machine, "")
         }
 
@@ -281,17 +314,17 @@ extension BenchmarkTool {
             keys.forEach { key in
                 if let value = baseline.results[key] {
                     guard let baselineComparison = currentBaseline.results[key] else {
-                        //       print("No baseline to compare with for `\(key.target):\(key.name)`.")
+                        //       emit("No baseline to compare with for `\(key.target):\(key.name)`.")
                         return
                     }
 
                     if firstOutput {
                         printMarkdown("## ", terminator: "")
-                        print("\(target)")
+                        emit("\(target)")
                         printText(
                             "============================================================================================================================"
                         )
-                        print("")
+                        emit("")
                         firstOutput = false
                     }
 
@@ -299,11 +332,11 @@ extension BenchmarkTool {
                     printText(
                         "----------------------------------------------------------------------------------------------------------------------------"
                     )
-                    print("\(key.name) metrics")
+                    emit("\(key.name) metrics")
                     printText(
                         "----------------------------------------------------------------------------------------------------------------------------"
                     )
-                    print("")
+                    emit("")
 
                     value.forEach { result in
                         if let base = baselineComparison.first(where: { $0.metric == result.metric }) {
@@ -317,11 +350,11 @@ extension BenchmarkTool {
                             // We hide the markdown results if they are better than baseline to cut down noise
                             if format == .markdown {
                                 if hideResults {
-                                    print(
+                                    emit(
                                         "<details><summary>\(result.metric): results within specified thresholds, fold down for details.</summary>"
                                     )
-                                    print("<p>")
-                                    print("")
+                                    emit("<p>")
+                                    emit("")
                                 }
                             }
 
@@ -505,13 +538,13 @@ extension BenchmarkTool {
                                 )
                             )
 
-                            table.print(scaledResults, style: format.tableStyle)
+                            emit(table, scaledResults)
 
                             if format == .markdown {
                                 if hideResults {
-                                    print("<p>")
-                                    print("</details>")
-                                    print("")
+                                    emit("<p>")
+                                    emit("</details>")
+                                    emit("")
                                 }
                             }
                         }
@@ -632,9 +665,9 @@ extension BenchmarkTool {
                     return columns
                 }
 
-                table.print(filteredDeviations.filter(\.deviation.isRange), style: format.tableStyle)
-                table.print(filteredDeviations.filter(\.deviation.isAbsolute), style: format.tableStyle)
-                table.print(filteredDeviations.filter(\.deviation.isRelative), style: format.tableStyle)
+                emit(table, filteredDeviations.filter(\.deviation.isRange))
+                emit(table, filteredDeviations.filter(\.deviation.isAbsolute))
+                emit(table, filteredDeviations.filter(\.deviation.isRelative))
             }
         }
     }

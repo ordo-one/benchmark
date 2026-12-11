@@ -38,16 +38,17 @@ import PackagePlugin
         cStrings.forEach { free($0) }
     }
 
-    func shouldEmitRuntimeInterposerWarning(outputFormat: OutputFormat, exportPath: String) -> Bool {
-        guard exportPath == "stdout" else {
-            return true
-        }
-
+    /// Whether the plugin may print warnings. SwiftPM forwards a command plugin's stderr to its own stdout, so a
+    /// warning would end up in a report or export that goes to stdout, e.g. `--format markdown > report.md`.
+    func shouldEmitWarnings(outputFormat: OutputFormat, exportPath: String, pathSpecified: Bool) -> Bool {
         switch outputFormat {
-        case .text, .markdown:
+        case .text:
             return true
+        case .markdown:
+            // Markdown goes to stdout unless --path names a directory to write it to.
+            return pathSpecified && exportPath != "stdout"
         default:
-            return false
+            return exportPath != "stdout"
         }
     }
 
@@ -261,7 +262,13 @@ import PackagePlugin
             return "benchmark"
         }()
 
-        if resolvedBenchmarkPackageIdentifier == "package-benchmark" {
+        let emitWarnings = shouldEmitWarnings(
+            outputFormat: outputFormat,
+            exportPath: exportPath,
+            pathSpecified: !pathSpecified.isEmpty
+        )
+
+        if emitWarnings, resolvedBenchmarkPackageIdentifier == "package-benchmark" {
             print("")
             print("\u{001B}[33mWarning: this project depends on the benchmark package using its legacy")
             print("identifier 'package-benchmark'. The repository has been renamed; please update")
@@ -687,7 +694,7 @@ import PackagePlugin
                         // while on Darwin this is done with DYLD interpose mechanism
                         #if os(Linux) && compiler(>=6.3)
                         #if compiler(<6.4)
-                        if shouldEmitRuntimeInterposerWarning(outputFormat: outputFormat, exportPath: exportPath) {
+                        if emitWarnings {
                             writeToStderr(
                                 "\u{001B}[33mWarning: running with the Swift runtime interposer on Linux to avoid the Swift 6.3 runtime hook crash. See https://github.com/ordo-one/benchmark/issues/349\u{001B}[0m\n"
                             )
