@@ -78,6 +78,18 @@ extension BenchmarkTool {
     }
 
     func cleanupStringForShellSafety(_ string: String) -> String {
+        Self.cleanupStringForShellSafety(string)
+    }
+
+    /// Names the file `thresholds check` looked for, for the error when no thresholds were found.
+    static func expectedThresholdsFileNameHint(_ benchmarks: [Benchmark]) -> String {
+        guard let benchmark = benchmarks.first else {
+            return ""
+        }
+        return " Expected file names like \"\(p90ThresholdsFileName(for: benchmark.benchmarkIdentifier))\"."
+    }
+
+    static func cleanupStringForShellSafety(_ string: String) -> String {
         var cleanedString = string.replacingOccurrences(of: "/", with: "_")
         cleanedString = cleanedString.replacingOccurrences(of: " ", with: "_")
         return cleanedString
@@ -179,7 +191,8 @@ extension BenchmarkTool {
                         )
                     }
                     failBenchmark(
-                        "Could not find any matching absolute thresholds at path [\(thresholdsPath)], failing threshold check.",
+                        "Could not find any matching absolute thresholds at path [\(thresholdsPath)], failing threshold check."
+                            + BenchmarkTool.expectedThresholdsFileNameHint(benchmarks),
                         exitCode: .thresholdRegression
                     )
                 }
@@ -329,7 +342,8 @@ extension BenchmarkTool {
                                 )
                             }
                             failBenchmark(
-                                "Could not find any matching absolute thresholds at path [\(benchmarkPath)], failing threshold check.",
+                                "Could not find any matching absolute thresholds at path [\(benchmarkPath)], failing threshold check."
+                                    + BenchmarkTool.expectedThresholdsFileNameHint(benchmarks),
                                 exitCode: .thresholdRegression
                             )
                         }
