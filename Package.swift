@@ -102,6 +102,7 @@ let package = Package(
     products: [
         .plugin(name: "BenchmarkCommandPlugin", targets: ["BenchmarkCommandPlugin"]),
         .plugin(name: "BenchmarkPlugin", targets: ["BenchmarkPlugin"]),
+        .executable(name: "BenchmarkTool", targets: ["BenchmarkTool"]),
         .library(
             name: "Benchmark",
             targets: ["Benchmark"]
@@ -129,9 +130,6 @@ let package = Package(
                     description: "Run the Benchmark performance test suite."
                 )
             ),
-            dependencies: [
-                "BenchmarkTool"
-            ],
             path: "Plugins/BenchmarkCommandPlugin"
         ),
 

@@ -610,20 +610,26 @@ import PackagePlugin
         }
 
         // Build targets
-        try filteredTargets.forEach { target in
+        for target in filteredTargets {
             args.append(contentsOf: ["--targets", target.name])
+        }
 
-            if shouldBuildTargets {
-                if outputFormat == .text {
-                    if quietRunning == 0 {
-                        print("Building \(target.name)")
-                    }
+        if shouldBuildTargets && !filteredTargets.isEmpty {
+            // One build call per invocation when no targets were named: every
+            // PackageManager.build call re-plans the whole package, so building
+            // each benchmark target separately multiplies that fixed cost by N.
+            let subsets: [PackageManager.BuildSubset] =
+                specifiedTargets.isEmpty && skipTargets.isEmpty
+                ? [.all(includingTests: false)]
+                : filteredTargets.map { .product($0.name) }
+
+            var executablePathsByName: [String: String] = [:]
+            for subset in subsets {
+                if outputFormat == .text, quietRunning == 0, case .product(let name) = subset {
+                    print("Building \(name)")
                 }
 
-                let buildResult = try packageManager.build(
-                    .product(target.name), // .all(includingTests: false),
-                    parameters: .init(configuration: mode)
-                )
+                let buildResult = try packageManager.build(subset, parameters: .init(configuration: mode))
 
                 guard buildResult.succeeded else {
                     print(buildResult.logText)
@@ -631,19 +637,20 @@ import PackagePlugin
                     throw MyError.buildFailed
                 }
 
-                // Filter out all executable products which are Benchmarks we should run
-                let benchmarks = buildResult.builtArtifacts
-                    .filter { benchmark in
-                        filteredTargets.first(where: { $0.name == benchmark.url.lastPathComponent }) != nil ? true : false
-                    }
-
-                if benchmarks.isEmpty {
-                    throw ArgumentParsingError.noMatchingTargetsForRegex
+                for artifact in buildResult.builtArtifacts where artifact.kind == .executable {
+                    executablePathsByName[artifact.url.lastPathComponent] = artifact.url.path(percentEncoded: false)
                 }
+            }
 
-                benchmarks.forEach { benchmark in
-                    args.append(contentsOf: ["--benchmark-executable-paths", benchmark.url.path(percentEncoded: false)])
-                }
+            // Keep the package's target order, not the order the build reports artifacts in.
+            let executablePaths = filteredTargets.compactMap { executablePathsByName[$0.name] }
+
+            if executablePaths.isEmpty {
+                throw ArgumentParsingError.noMatchingTargetsForRegex
+            }
+
+            for path in executablePaths {
+                args.append(contentsOf: ["--benchmark-executable-paths", path])
             }
         }
 
