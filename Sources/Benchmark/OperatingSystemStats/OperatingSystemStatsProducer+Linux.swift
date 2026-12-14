@@ -21,7 +21,6 @@ import Synchronization
 import SystemPackage
 
 final class OperatingSystemStatsProducer: Sendable {
-    let nsPerSchedulerTick: Int
     let pageSize: Int
 
     let semaphore = DispatchSemaphore(value: 0)
