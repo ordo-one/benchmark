@@ -81,6 +81,10 @@ let help =
                             Defaults to 5.
     --relative              Specifies that thresholds update command should output relative thresholds (`base` and `tolerancePercentage`) to the static files.
     --range                 Specifies that thresholds update command should output min-max range thresholds (`min` and `max`) to the static files.
+    --ignore-threshold-updates-within-tolerance
+                            Specifies that thresholds update command should ignore an update to a stored threshold when the new
+                            result is still within the tolerances set in the benchmark's configuration, so only metrics that thresholds
+                            check would report change in the files. Cannot be combined with --relative, --range or a stored baseline.
     --check-absolute-path <check-absolute-path>
                           The path from which p90 thresholds will be loaded for absolute threshold checks.
                           This implicitly sets --check-absolute to true as well.

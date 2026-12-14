@@ -31,7 +31,13 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
     let operatingSystemStatsProducer = OperatingSystemStatsProducer()
 
     // swiftlint:disable cyclomatic_complexity function_body_length
-    func run(_ benchmark: Benchmark) async -> [BenchmarkResult] {
+    //
+    // The measurement loop runs isolated to the benchmark's desired actor (passed in by the
+    // caller from the closure's own `@isolated(any)` isolation).  For a `@MainActor` benchmark this
+    // means the entire loop — and each `await benchmark.run()` below — executes on the main actor
+    // with no per-iteration actor hop; for an unisolated benchmark `isolation` is `nil` and the loop
+    // runs on the generic executor.
+    func run(_ benchmark: Benchmark, isolation: isolated (any Actor)? = #isolation) async -> [BenchmarkResult] {
         var wallClockDuration: Duration = .zero
         #if canImport(MallocInterposerSwift)
         var startMallocStats = MallocInterposerSwift.Statistics()
@@ -64,6 +70,8 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
         let logHandler = OSLog(subsystem: "one.ordo.benchmark", category: .pointsOfInterest)
         let signPost = OSSignposter(logHandle: logHandler)
         let signpostID = OSSignpostID(log: logHandler)
+        // Instruments pairs an interval's end with its begin by the first word of the message format, so every
+        // begin and end message below starts with `\(benchmark.name) ` (#368).
         var warmupInterval: OSSignpostIntervalState?
         var explicitStartStopInterval: OSSignpostIntervalState?
 
@@ -74,12 +82,16 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
 
         for iterations in 0..<benchmark.configuration.warmupIterations {
             benchmark.currentIteration = iterations
-            await benchmark.runAwaitingClosure()
+            await benchmark.run()
         }
 
         #if canImport(OSLog)
         if let warmupInterval {
-            signPost.endInterval("Benchmark", warmupInterval, "\(benchmark.configuration.warmupIterations)")
+            signPost.endInterval(
+                "Benchmark",
+                warmupInterval,
+                "\(benchmark.name) warmup done, \(benchmark.configuration.warmupIterations) iterations"
+            )
         }
         #endif
 
@@ -488,12 +500,15 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
             }
 
             if benchmark.failureReason != nil {
+                #if canImport(OSLog)
+                signPost.endInterval("Benchmark", benchmarkInterval, "\(benchmark.name) failed")
+                #endif
                 return []
             }
 
             benchmark.currentIteration = iterations + benchmark.configuration.warmupIterations
 
-            await benchmark.runAwaitingClosure()
+            await benchmark.run()
 
             iterations += 1
 
@@ -540,7 +555,7 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
         #endif
 
         #if canImport(OSLog)
-        signPost.endInterval("Benchmark", benchmarkInterval, "\(iterations)")
+        signPost.endInterval("Benchmark", benchmarkInterval, "\(benchmark.name) done, \(iterations) iterations")
         #endif
 
         if var progressBar {

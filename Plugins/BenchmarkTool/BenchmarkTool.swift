@@ -14,13 +14,14 @@ import ArgumentParser
 import Benchmark
 import BenchmarkShared
 import SystemPackage
+import Synchronization
 
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
-import Glibc
+@preconcurrency import Glibc // stdout and stderr are mutable C globals
 #elseif canImport(Musl)
-import Musl
+@preconcurrency import Musl
 #else
 #error("Unsupported Platform")
 #endif
@@ -42,7 +43,15 @@ extension BenchmarkMetric: ExpressibleByArgument {}
 
 typealias BenchmarkResults = [BenchmarkIdentifier: [BenchmarkResult]]
 
-private var failedBenchmarkRuns = 0
+private let failedBenchmarkRuns = Atomic(0)
+
+/// Turns full buffering of stdout back on.
+///
+/// Kept in this file because it doesn't import Foundation. Foundation re-exports Glibc without
+/// `@preconcurrency`, and then referencing `stdout` is an error in Swift 6 mode.
+func enableStandardOutputBuffering() {
+    setvbuf(stdout, nil, _IOFBF, Int(BUFSIZ))
+}
 
 @main
 struct BenchmarkTool: AsyncParsableCommand {
@@ -64,6 +73,11 @@ struct BenchmarkTool: AsyncParsableCommand {
     @Option(name: .long, help: "The path to export to or read thresholds from")
     var path: String?
 
+    /// `--format markdown` with `--path` writes the report to `<baseline>.md` there instead of to stdout.
+    var markdownReportToFile: Bool {
+        format == .markdown && path != nil && path != "stdout"
+    }
+
     @Option(name: .long, help: "The name of the new benchmark target to create")
     var targetName: String?
 
@@ -84,6 +98,13 @@ struct BenchmarkTool: AsyncParsableCommand {
 
     @Flag(name: .long, help: "True if we should add min-max range thresholds to the static files in thresholds update.")
     var wantsRangeThresholds = false
+
+    @Flag(
+        name: .long,
+        help:
+            "True if thresholds update should ignore an update to a stored threshold when the new results are still within the benchmark's tolerances of it."
+    )
+    var ignoreThresholdUpdatesWithinTolerance = false
 
     @Flag(name: .long, help: "True if we should suppress output")
     var quiet: Bool = false
@@ -204,7 +225,7 @@ struct BenchmarkTool: AsyncParsableCommand {
     }
 
     func printChildRunError(error: Int32, benchmarkExecutablePath: String) {
-        failedBenchmarkRuns += 1
+        failedBenchmarkRuns.add(1, ordering: .relaxed)
         print("Failed to run '\(command)' for \(benchmarkExecutablePath), error code [\(error)]")
         print("Likely your benchmark crashed, try running the tool in the debugger, e.g.")
         print("lldb \(benchmarkExecutablePath)")
@@ -415,7 +436,7 @@ struct BenchmarkTool: AsyncParsableCommand {
             try reportAllocationStacks()
         }
 
-        if failedBenchmarkRuns > 0 {
+        if failedBenchmarkRuns.load(ordering: .relaxed) > 0 {
             exitBenchmark(exitCode: .benchmarkJobFailed)
         }
     }
@@ -465,8 +486,10 @@ struct BenchmarkTool: AsyncParsableCommand {
         // and silence those warnings in that case (the child's fatal-metric abort is never silenced).
         let machineOutputToStdout: Bool
         switch format {
-        case .text, .markdown:
+        case .text:
             machineOutputToStdout = false
+        case .markdown:
+            machineOutputToStdout = !markdownReportToFile
         default:
             machineOutputToStdout = self.path == "stdout"
         }

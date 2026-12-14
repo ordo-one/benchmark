@@ -96,12 +96,13 @@ benchmarkDependencies += [
 let package = Package(
     name: "Benchmark",
     platforms: [
-        .macOS(.v13),
-        .iOS(.v16),
+        .macOS(.v15),
+        .iOS(.v18),
     ],
     products: [
         .plugin(name: "BenchmarkCommandPlugin", targets: ["BenchmarkCommandPlugin"]),
         .plugin(name: "BenchmarkPlugin", targets: ["BenchmarkPlugin"]),
+        .executable(name: "BenchmarkTool", targets: ["BenchmarkTool"]),
         .library(
             name: "Benchmark",
             targets: ["Benchmark"]
@@ -116,8 +117,7 @@ let package = Package(
     targets: [
         .target(
             name: "Benchmark",
-            dependencies: benchmarkDependencies,
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            dependencies: benchmarkDependencies
         ),
         // Plugins used by users of the package
 
@@ -130,9 +130,6 @@ let package = Package(
                     description: "Run the Benchmark performance test suite."
                 )
             ),
-            dependencies: [
-                "BenchmarkTool"
-            ],
             path: "Plugins/BenchmarkCommandPlugin"
         ),
 
@@ -156,8 +153,7 @@ let package = Package(
                 "Benchmark",
                 "BenchmarkShared",
             ],
-            path: "Plugins/BenchmarkTool",
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            path: "Plugins/BenchmarkTool"
         ),
 
         // Tool that generates the boilerplate
@@ -202,13 +198,11 @@ let package = Package(
 
         .testTarget(
             name: "BenchmarkTests",
-            dependencies: ["Benchmark"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            dependencies: ["Benchmark"]
         ),
         .testTarget(
             name: "BenchmarkToolTests",
-            dependencies: ["Benchmark", "BenchmarkTool"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            dependencies: ["Benchmark", "BenchmarkTool"]
         ),
     ]
 )

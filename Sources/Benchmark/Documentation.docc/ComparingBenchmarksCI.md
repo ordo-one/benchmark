@@ -50,6 +50,18 @@ swift package --allow-writing-to-package-directory benchmark thresholds update
 swift package benchmark thresholds read
 ```
 
+### Ignoring Threshold Updates Within Tolerance
+
+By default, `thresholds update` rewrites every metric with the exact p90 of the run, so a count that moved by less than the tolerance in `Configuration.thresholds` still changes the file.
+Add `--ignore-threshold-updates-within-tolerance` to ignore an update to a stored threshold when the new result is within those tolerances of it, so only the metrics that `thresholds check` would report change:
+
+```bash
+swift package --allow-writing-to-package-directory benchmark thresholds update --ignore-threshold-updates-within-tolerance
+```
+
+The stored value stays the reference, so a series of small moves cannot drift it. A metric with no stored threshold gets the new p90.
+This cannot be combined with `--relative`, `--range` or a stored baseline.
+
 ### Relative and Range Static Thresholds
 
 By default, `thresholds update` stores each metric's p90 value as an absolute threshold value.

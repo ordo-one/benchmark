@@ -1,4 +1,4 @@
-// swift-tools-version: 6.1
+// swift-tools-version: 6.2
 
 import PackageDescription
 
@@ -18,8 +18,8 @@ if disableJemalloc {
 let package = Package(
     name: "Benchmark",
     platforms: [
-        .macOS(.v13),
-        .iOS(.v16),
+        .macOS(.v15),
+        .iOS(.v18),
     ],
     products: [
         .plugin(name: "BenchmarkCommandPlugin", targets: ["BenchmarkCommandPlugin"]),
@@ -55,8 +55,7 @@ let package = Package(
                 "BenchmarkShared",
                 .product(
                     name: "jemalloc", package: "package-jemalloc", condition: .when(platforms: [.macOS, .linux], traits: ["Jemalloc"])),
-            ],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            ]
         ),
         // Plugins used by users of the package
 
@@ -95,8 +94,7 @@ let package = Package(
                 "Benchmark",
                 "BenchmarkShared",
             ],
-            path: "Plugins/BenchmarkTool",
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            path: "Plugins/BenchmarkTool"
         ),
 
         // Tool that generates the boilerplate
@@ -141,13 +139,11 @@ let package = Package(
 
         .testTarget(
             name: "BenchmarkTests",
-            dependencies: ["Benchmark"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            dependencies: ["Benchmark"]
         ),
         .testTarget(
             name: "BenchmarkToolTests",
-            dependencies: ["Benchmark", "BenchmarkTool"],
-            swiftSettings: [.swiftLanguageMode(.v5)]
+            dependencies: ["Benchmark", "BenchmarkTool"]
         ),
     ]
 )

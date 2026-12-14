@@ -38,16 +38,17 @@ import PackagePlugin
         cStrings.forEach { free($0) }
     }
 
-    func shouldEmitRuntimeInterposerWarning(outputFormat: OutputFormat, exportPath: String) -> Bool {
-        guard exportPath == "stdout" else {
-            return true
-        }
-
+    /// Whether the plugin may print warnings. SwiftPM forwards a command plugin's stderr to its own stdout, so a
+    /// warning would end up in a report or export that goes to stdout, e.g. `--format markdown > report.md`.
+    func shouldEmitWarnings(outputFormat: OutputFormat, exportPath: String, pathSpecified: Bool) -> Bool {
         switch outputFormat {
-        case .text, .markdown:
+        case .text:
             return true
+        case .markdown:
+            // Markdown goes to stdout unless --path names a directory to write it to.
+            return pathSpecified && exportPath != "stdout"
         default:
-            return false
+            return exportPath != "stdout"
         }
     }
 
@@ -69,6 +70,7 @@ import PackagePlugin
         let runCount = argumentExtractor.extractOption(named: "run-count")
         let relative = argumentExtractor.extractFlag(named: "relative")
         let range = argumentExtractor.extractFlag(named: "range")
+        let ignoreThresholdUpdatesWithinTolerance = argumentExtractor.extractFlag(named: "ignore-threshold-updates-within-tolerance")
         let groupingToUse = argumentExtractor.extractOption(named: "grouping")
         let metricsToUse = argumentExtractor.extractOption(named: "metric")
         let timeUnits = argumentExtractor.extractOption(named: "time-units")
@@ -260,7 +262,13 @@ import PackagePlugin
             return "benchmark"
         }()
 
-        if resolvedBenchmarkPackageIdentifier == "package-benchmark" {
+        let emitWarnings = shouldEmitWarnings(
+            outputFormat: outputFormat,
+            exportPath: exportPath,
+            pathSpecified: !pathSpecified.isEmpty
+        )
+
+        if emitWarnings, resolvedBenchmarkPackageIdentifier == "package-benchmark" {
             print("")
             print("\u{001B}[33mWarning: this project depends on the benchmark package using its legacy")
             print("identifier 'package-benchmark'. The repository has been renamed; please update")
@@ -275,11 +283,7 @@ import PackagePlugin
             print("")
         }
 
-        #if swift(>=6.0)
         let packageDirectory = context.package.directoryURL.path(percentEncoded: false)
-        #else
-        let packageDirectory = context.package.directory.string
-        #endif
 
         var args: [String] = [
             benchmarkToolName,
@@ -401,6 +405,17 @@ import PackagePlugin
                 let usesExistingBaseline = positionalArguments.count > 0
                 if usesExistingBaseline {
                     shouldBuildTargets = false
+                }
+                if ignoreThresholdUpdatesWithinTolerance > 0 {
+                    // The tolerances are set in the benchmarks' code, so they must be built and run,
+                    // and a relative or range threshold has its own way of absorbing variation.
+                    guard !usesExistingBaseline, relative == 0, range == 0 else {
+                        print(
+                            "--ignore-threshold-updates-within-tolerance cannot be combined with a stored baseline, --relative or --range."
+                        )
+                        throw MyError.invalidArgument
+                    }
+                    args.append("--ignore-threshold-updates-within-tolerance")
                 }
                 let requestedRunCount = runCount.first.flatMap { Int($0) } ?? 1
                 /// These update the run count to 5 by default if it's set to 1.
@@ -558,26 +573,16 @@ import PackagePlugin
         }
 
         let tool = buildResult.builtArtifacts.first(where: {
-            #if swift(>=6.0)
             return $0.kind == .executable && $0.url.lastPathComponent == benchmarkToolName
-            #else
-            return $0.kind == .executable && $0.path.lastComponent == benchmarkToolName
-            #endif
         })
 
         guard let tool else {
             throw MyError.buildFailed
         }
 
-        #if swift(>=6.0)
         let toolDirectory = tool.url.deletingLastPathComponent()
         benchmarkTool = tool.url.path(percentEncoded: false)
         interposerLib = toolDirectory.appending(path: "libMallocInterposerSwift.so").path(percentEncoded: false)
-        #else
-        let toolDirectory = tool.path.removingLastComponent()
-        benchmarkTool = tool.path.string
-        interposerLib = toolDirectory.appending(subpath: "libMallocInterposerSwift.so").string
-        #endif
         #if os(Linux) && compiler(>=6.3) && compiler(<6.4)
         let swiftRuntimeInterposerLib = toolDirectory
             .appending(path: "libSwiftRuntimeInterposerSwift.so").path(percentEncoded: false)
@@ -587,11 +592,7 @@ import PackagePlugin
             swiftSourceModuleTargets
             .filter { $0.kind == .executable }
             .filter { benchmark in
-                #if swift(>=6.0)
                 return benchmark.directoryURL.deletingLastPathComponent().lastPathComponent == "Benchmarks"
-                #else
-                return benchmark.directory.removingLastComponent().lastComponent == "Benchmarks"
-                #endif
             }
             .filter { benchmark in
                 swiftSourceModuleTargets.first(where: { $0.name == benchmark.name }) != nil ? true : false
@@ -616,20 +617,26 @@ import PackagePlugin
         }
 
         // Build targets
-        try filteredTargets.forEach { target in
+        for target in filteredTargets {
             args.append(contentsOf: ["--targets", target.name])
+        }
 
-            if shouldBuildTargets {
-                if outputFormat == .text {
-                    if quietRunning == 0 {
-                        print("Building \(target.name)")
-                    }
+        if shouldBuildTargets && !filteredTargets.isEmpty {
+            // One build call per invocation when no targets were named: every
+            // PackageManager.build call re-plans the whole package, so building
+            // each benchmark target separately multiplies that fixed cost by N.
+            let subsets: [PackageManager.BuildSubset] =
+                specifiedTargets.isEmpty && skipTargets.isEmpty
+                ? [.all(includingTests: false)]
+                : filteredTargets.map { .product($0.name) }
+
+            var executablePathsByName: [String: String] = [:]
+            for subset in subsets {
+                if outputFormat == .text, quietRunning == 0, case .product(let name) = subset {
+                    print("Building \(name)")
                 }
 
-                let buildResult = try packageManager.build(
-                    .product(target.name), // .all(includingTests: false),
-                    parameters: .init(configuration: mode)
-                )
+                let buildResult = try packageManager.build(subset, parameters: .init(configuration: mode))
 
                 guard buildResult.succeeded else {
                     print(buildResult.logText)
@@ -637,27 +644,20 @@ import PackagePlugin
                     throw MyError.buildFailed
                 }
 
-                // Filter out all executable products which are Benchmarks we should run
-                let benchmarks = buildResult.builtArtifacts
-                    .filter { benchmark in
-                        #if swift(>=6.0)
-                        filteredTargets.first(where: { $0.name == benchmark.url.lastPathComponent }) != nil ? true : false
-                        #else
-                        filteredTargets.first(where: { $0.name == benchmark.path.lastComponent }) != nil ? true : false
-                        #endif
-                    }
-
-                if benchmarks.isEmpty {
-                    throw ArgumentParsingError.noMatchingTargetsForRegex
+                for artifact in buildResult.builtArtifacts where artifact.kind == .executable {
+                    executablePathsByName[artifact.url.lastPathComponent] = artifact.url.path(percentEncoded: false)
                 }
+            }
 
-                benchmarks.forEach { benchmark in
-                    #if swift(>=6.0)
-                    args.append(contentsOf: ["--benchmark-executable-paths", benchmark.url.path(percentEncoded: false)])
-                    #else
-                    args.append(contentsOf: ["--benchmark-executable-paths", benchmark.path.string])
-                    #endif
-                }
+            // Keep the package's target order, not the order the build reports artifacts in.
+            let executablePaths = filteredTargets.compactMap { executablePathsByName[$0.name] }
+
+            if executablePaths.isEmpty {
+                throw ArgumentParsingError.noMatchingTargetsForRegex
+            }
+
+            for path in executablePaths {
+                args.append(contentsOf: ["--benchmark-executable-paths", path])
             }
         }
 
@@ -701,7 +701,7 @@ import PackagePlugin
                         // while on Darwin this is done with DYLD interpose mechanism
                         #if os(Linux) && compiler(>=6.3)
                         #if compiler(<6.4)
-                        if shouldEmitRuntimeInterposerWarning(outputFormat: outputFormat, exportPath: exportPath) {
+                        if emitWarnings {
                             writeToStderr(
                                 "\u{001B}[33mWarning: running with the Swift runtime interposer on Linux to avoid the Swift 6.3 runtime hook crash. See https://github.com/ordo-one/benchmark/issues/349\u{001B}[0m\n"
                             )

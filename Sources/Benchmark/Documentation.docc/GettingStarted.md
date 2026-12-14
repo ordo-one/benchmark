@@ -14,7 +14,7 @@ After having done those, running your benchmarks are as simple as running `swift
 
 ### Installing Prerequisites and Platform Support
 
-Benchmark requires Swift 5.7 support as it uses Regex and Duration types introduced with the `macOS 13` runtime, most versions of Linux will work as long as Swift 5.7+ is used. 
+Benchmark supports the three most recent Swift minor releases (currently 6.2, 6.3 and 6.4) and the three most recent Apple platform releases (currently macOS 15 and iOS 18 or later). It runs on most Linux distributions supported by those toolchains.
 
 On Swift 6.3+ Benchmark by default depends on and uses a custom malloc interposer (the [malloc-interposer](https://github.com/ordo-one/malloc-interposer) package) to capture memory allocation statistics. This is controlled via a Swift Package Manager trait named `MallocInterposer`, which is **enabled by default** and requires no system installation — it is fetched as a package dependency.
 
@@ -22,11 +22,11 @@ On Linux with Swift 6.3, Benchmark also uses a Swift runtime interposer for ARC 
 
 On Swift 6.2 and 5.x toolchains the backend is instead the [jemalloc](https://jemalloc.net) memory allocation library, controlled via a trait named `Jemalloc` (also enabled by default).
 
-On Swift 6.2 and 5.x toolchains the Benchmark package requires you to install jemalloc on any machine used for benchmarking if you want malloc statistics (see below). On Swift 6.3+ no installation is needed.
+On Swift 6.2 toolchains the Benchmark package requires you to install jemalloc on any machine used for benchmarking if you want malloc statistics (see below). On Swift 6.3+ no installation is needed.
 
-#### Disabling the malloc backend (Swift 6.1+)
+#### Disabling the malloc backend
 
-For platforms where the malloc backend isn't available or wanted (e.g. musl/static SDK builds, sanitizer builds, or Xcode profiling), disable the relevant default trait by passing `--disable-default-traits` to the Swift build, test, or package command. This drops the `MallocInterposer` trait on Swift 6.3+ and the `Jemalloc` trait on Swift 6.1/6.2:
+For platforms where the malloc backend isn't available or wanted (e.g. musl/static SDK builds, sanitizer builds, or Xcode profiling), disable the relevant default trait by passing `--disable-default-traits` to the Swift build, test, or package command. This drops the `MallocInterposer` trait on Swift 6.3+ and the `Jemalloc` trait on Swift 6.2:
 
 ```bash
 swift build --disable-default-traits
@@ -42,9 +42,9 @@ If you depend on `benchmark` in your own package and want to disable the malloc 
 
 On Swift 6.3+ you can equivalently set the `BENCHMARK_DISABLE_MALLOC_INTERPOSER` environment variable (the older `BENCHMARK_DISABLE_JEMALLOC` is still honored as an alias).
 
-#### Disabling jemalloc (Swift 6.2 and 5.x)
+#### Disabling jemalloc (Swift 6.2)
 
-When using Swift 6.2 or 5.x toolchains (which use the `Package@swift-6.2.swift` / `Package@swift-5.9.swift` manifests), jemalloc can be disabled via the `BENCHMARK_DISABLE_JEMALLOC` environment variable:
+When using a Swift 6.2 toolchain (which uses the `Package@swift-6.2.swift` manifest), jemalloc can be disabled via the `BENCHMARK_DISABLE_JEMALLOC` environment variable:
 
 ```bash
 BENCHMARK_DISABLE_JEMALLOC=true swift package benchmark

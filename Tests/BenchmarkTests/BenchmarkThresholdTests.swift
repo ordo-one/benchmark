@@ -308,6 +308,70 @@ extension BenchmarkThresholdTests {
         )
     }
 
+    // MARK: Updating
+
+    @Test
+    func updateKeepsAThresholdTheNewResultIsWithinToleranceOf() {
+        let tolerances = BenchmarkThresholds(absolute: [.p90: 4])
+
+        for value in [96, 100, 104] {
+            let stored = makeResult(.retainCount, value: value)
+                .p90ThresholdToStore(existing: .absolute(100), tolerances: tolerances)
+
+            guard case .absolute(let threshold) = stored else {
+                Issue.record("Unexpected threshold: \(stored)")
+                return
+            }
+            #expect(threshold == 100, "A p90 of \(value) is within 4 of 100")
+        }
+    }
+
+    @Test
+    func updateStoresTheNewValueOnceItIsBeyondTolerance() {
+        let tolerances = BenchmarkThresholds(absolute: [.p90: 4])
+
+        // One regression and one improvement, each just past the tolerance.
+        for value in [105, 95] {
+            let stored = makeResult(.retainCount, value: value)
+                .p90ThresholdToStore(existing: .absolute(100), tolerances: tolerances)
+
+            guard case .absolute(let threshold) = stored else {
+                Issue.record("Unexpected threshold: \(stored)")
+                return
+            }
+            #expect(threshold == value, "A p90 of \(value) is more than 4 from 100")
+        }
+    }
+
+    @Test
+    func updateStoresTheNewValueWhenThereIsNoStoredThreshold() {
+        let stored = makeResult(.retainCount, value: 100)
+            .p90ThresholdToStore(existing: nil, tolerances: BenchmarkThresholds(absolute: [.p90: 4]))
+
+        guard case .absolute(let threshold) = stored else {
+            Issue.record("Unexpected threshold: \(stored)")
+            return
+        }
+        #expect(threshold == 100)
+    }
+
+    @Test
+    func updateKeepsARangeThresholdTheNewResultIsInside() {
+        let existing = BenchmarkThreshold.relativeOrRange(
+            BenchmarkThreshold.RelativeOrRange(relative: nil, range: rangeAroundHundred)
+        )
+
+        let stored = makeResult(.retainCount, value: 95)
+            .p90ThresholdToStore(existing: existing, tolerances: .strict)
+
+        guard case .relativeOrRange(let kept) = stored else {
+            Issue.record("Unexpected threshold: \(stored)")
+            return
+        }
+        #expect(kept.range?.min == 90)
+        #expect(kept.range?.max == 110)
+    }
+
     private func comparisonDeviations(_ metric: BenchmarkMetric, current: Int) -> BenchmarkResult.ThresholdDeviations {
         makeResult(metric, value: current).deviationsComparedWith(
             makeResult(metric, value: 100),

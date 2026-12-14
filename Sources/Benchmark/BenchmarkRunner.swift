@@ -20,9 +20,9 @@ import SwiftRuntimeInterposerSwift
 #if canImport(Darwin)
 import Darwin
 #elseif canImport(Glibc)
-import Glibc
+@preconcurrency import Glibc // stdout and stderr are mutable C globals
 #elseif canImport(Musl)
-import Musl
+@preconcurrency import Musl
 #else
 #error("Unsupported Platform")
 #endif
@@ -45,7 +45,9 @@ public extension BenchmarkRunnerHooks {
 
 @_documentation(visibility: internal)
 public struct BenchmarkRunner: AsyncParsableCommand, BenchmarkRunnerReadWrite { // swiftlint:disable:this type_body_length
-    static var testReadWrite: BenchmarkRunnerReadWrite?
+    /// Test-only override of the host channel. Set by tests before `run()` and never written
+    /// concurrently, so it isn't locked.
+    nonisolated(unsafe) static var testReadWrite: BenchmarkRunnerReadWrite?
 
     public init() {}
 
@@ -310,7 +312,10 @@ public struct BenchmarkRunner: AsyncParsableCommand, BenchmarkRunnerReadWrite { 
                             try suppressor.suppressOutput()
                         }
 
-                        results = await benchmarkExecutor.run(benchmark)
+                        // Run the measurement loop on the isolation the benchmark's async closure declared
+                        // (e.g. `@MainActor`); unisolated and synchronous benchmarks yield `nil` and run on the
+                        // generic executor.
+                        results = await benchmarkExecutor.run(benchmark, isolation: benchmark.closureIsolation)
 
                         if quiet {
                             try suppressor.restoreOutput()
