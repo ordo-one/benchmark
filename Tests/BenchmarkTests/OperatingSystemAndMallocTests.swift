@@ -50,6 +50,7 @@ final class OperatingSystemAndMallocTests: XCTestCase {
     }
 
     func testOperatingSystemStatsProducerCPUTimeResolution() throws {
+        #if os(Linux) || os(macOS)
         let operatingSystemStatsProducer = OperatingSystemStatsProducer()
         operatingSystemStatsProducer.configureMetrics([.cpuTotal])
 
@@ -63,6 +64,9 @@ final class OperatingSystemAndMallocTests: XCTestCase {
         let nsPerSchedulerTick = 1_000_000_000 / sysconf(Int32(_SC_CLK_TCK))
         XCTAssertGreaterThan(stopCPUTotal, startCPUTotal)
         XCTAssertLessThan(stopCPUTotal - startCPUTotal, nsPerSchedulerTick)
+        #else
+        throw XCTSkip("CPU time is only measured on Linux and macOS")
+        #endif
     }
 
     func testOperatingSystemStatsProducerMetricSupported() throws {
