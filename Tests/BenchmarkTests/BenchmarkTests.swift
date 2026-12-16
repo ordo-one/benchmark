@@ -132,6 +132,38 @@ final class BenchmarkTests: XCTestCase {
         await benchmark?.run()
     }
 
+    func testExecutorMeasuresCycles() async throws {
+        let executor = BenchmarkExecutor(quiet: true)
+        let producer = executor.operatingSystemStatsProducer
+        try XCTSkipUnless(producer.metricSupported(.cycles), "CPU cycles are unavailable")
+        #if os(macOS)
+        try XCTSkipIf(producer.makePerformanceCounters().cycles == 0, "macOS is not reporting CPU cycles")
+        #endif
+
+        Benchmark.testSkipBenchmarkRegistrations = true
+        defer { Benchmark.testSkipBenchmarkRegistrations = false }
+
+        for metrics: [BenchmarkMetric] in [[.cycles], [.cycles, .instructions], [.instructions]] {
+            let benchmark = try XCTUnwrap(
+                Benchmark(
+                    "testExecutorMeasuresCycles",
+                    configuration: .init(metrics: metrics, warmupIterations: 0, maxIterations: 3)
+                ) { benchmark in
+                    benchmark.startMeasurement()
+                    for value in 0..<10_000 {
+                        blackHole(value)
+                    }
+                    benchmark.stopMeasurement()
+                }
+            )
+            let results = await executor.run(benchmark)
+            XCTAssertEqual(Set(results.map(\.metric)), Set(metrics.filter(producer.metricSupported)))
+            for result in results {
+                XCTAssertGreaterThan(result.statistics.average, 0)
+            }
+        }
+    }
+
     func testBenchmarkParameterizedDescription() throws {
         let benchmark = Benchmark(
             "testBenchmarkParameterizedDescription benchmark",

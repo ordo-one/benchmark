@@ -80,6 +80,7 @@ public extension BenchmarkMetric {
             .peakMemoryResident,
             .syscalls,
             .instructions,
+            .cycles,
         ]
         return metrics
     }
@@ -174,6 +175,7 @@ public extension BenchmarkMetric {
             .readBytesPhysical,
             .writeBytesPhysical,
             .instructions,
+            .cycles,
             .allocatedResidentMemory,
             .objectAllocCount,
             .retainCount,

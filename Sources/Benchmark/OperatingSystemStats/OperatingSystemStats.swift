@@ -43,6 +43,34 @@ struct OperatingSystemStats {
 }
 
 struct PerformanceCounters {
-    /// The number instructions executed
-    var instructions: UInt64 = 0
+    /// The number of instructions executed
+    var instructions: UInt64?
+    /// The number of CPU cycles elapsed
+    var cycles: UInt64?
+
+    struct Delta {
+        var instructions: UInt64 = 0
+        var cycles: UInt64 = 0
+    }
+
+    func delta(to other: Self, overhead: Delta = .init()) -> Delta {
+        var delta = Delta()
+        if let start = instructions, let stop = other.instructions, stop > start {
+            let instructions = stop - start
+            if instructions > overhead.instructions {
+                delta.instructions = instructions - overhead.instructions
+            } else {
+                delta.instructions = instructions
+            }
+        }
+        if let start = cycles, let stop = other.cycles, stop > start {
+            let cycles = stop - start
+            if cycles > overhead.cycles {
+                delta.cycles = cycles - overhead.cycles
+            } else {
+                delta.cycles = cycles
+            }
+        }
+        return delta
+    }
 }

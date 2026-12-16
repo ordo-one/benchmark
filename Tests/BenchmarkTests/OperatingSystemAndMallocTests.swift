@@ -79,7 +79,24 @@ final class OperatingSystemAndMallocTests: XCTestCase {
         blackHole(operatingSystemStatsProducer.metricSupported(.writeBytesLogical))
         blackHole(operatingSystemStatsProducer.metricSupported(.writeBytesPhysical))
         blackHole(operatingSystemStatsProducer.metricSupported(.instructions))
+        blackHole(operatingSystemStatsProducer.metricSupported(.cycles))
         blackHole(operatingSystemStatsProducer.metricSupported(.throughput))
+    }
+
+    func testPerformanceCounterDelta() {
+        let start = PerformanceCounters(instructions: 100, cycles: 200)
+        let overhead = PerformanceCounters.Delta(instructions: 10, cycles: 20)
+
+        let delta = start.delta(to: .init(instructions: 160, cycles: 280), overhead: overhead)
+        XCTAssertEqual(delta.instructions, 50)
+        XCTAssertEqual(delta.cycles, 60)
+        XCTAssertEqual(start.delta(to: .init(instructions: 105), overhead: overhead).instructions, 5)
+
+        let partialDelta = start.delta(to: .init(instructions: 80, cycles: 280))
+        XCTAssertEqual(partialDelta.instructions, 0)
+        XCTAssertEqual(partialDelta.cycles, 80)
+        XCTAssertEqual(PerformanceCounters().delta(to: .init(instructions: 160)).instructions, 0)
+        XCTAssertEqual(start.delta(to: .init()).instructions, 0)
     }
 
     private final class Probe {}
