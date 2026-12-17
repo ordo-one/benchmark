@@ -123,15 +123,15 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
 
             if operatingSystemsStatsProducerNeeded(metric), operatingSystemStatsProducer.metricSupported(metric) {
                 operatingSystemMetricsRequested.insert(metric)
-                operatingSystemStatsRequested = true
+                if performanceCountersNeeded(metric) {
+                    performanceCountersRequested = true
+                } else {
+                    operatingSystemStatsRequested = true
+                }
             }
 
             if arcStatsProducerNeeded(metric) {
                 arcStatsRequested = true
-            }
-
-            if performanceCountersNeeded(metric) {
-                performanceCountersRequested = true
             }
         }
 
@@ -161,7 +161,9 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
             operatingSystemStatsOverhead.readBytesPhysical = statsTwo.readBytesPhysical - statsOne.readBytesPhysical
         }
 
-        var timingOverheadInInstructions: UInt64 = 0
+        let instructionsRequested = operatingSystemMetricsRequested.contains(.instructions)
+        let cyclesRequested = operatingSystemMetricsRequested.contains(.cycles)
+        var timingOverhead = PerformanceCounters.Delta()
         if performanceCountersRequested {
             let numberOfMeasurements: UInt64 = 5
             operatingSystemStatsProducer.enablePerformanceCounters()
@@ -170,9 +172,12 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
                 let statsOne = operatingSystemStatsProducer.makePerformanceCounters()
                 blackHole(BenchmarkClock.now) // must be as close to last in closure as possible
                 let statsTwo = operatingSystemStatsProducer.makePerformanceCounters()
-                timingOverheadInInstructions += max((statsTwo.instructions - statsOne.instructions), 0)
+                let delta = statsOne.delta(to: statsTwo)
+                timingOverhead.instructions += delta.instructions
+                timingOverhead.cycles += delta.cycles
             }
-            timingOverheadInInstructions /= numberOfMeasurements
+            timingOverhead.instructions /= numberOfMeasurements
+            timingOverhead.cycles /= numberOfMeasurements
             operatingSystemStatsProducer.disablePerformanceCounters()
         }
 
@@ -419,13 +424,12 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
                 }
 
                 if performanceCountersRequested {
-                    delta = Int(stopPerformanceCounters.instructions - startPerformanceCounters.instructions)
-                    // remove overhead of startTime = BenchmarkClock.now, later we should measure dummy void benchmark
-                    if delta > timingOverheadInInstructions {
-                        delta -= Int(timingOverheadInInstructions)
+                    let delta = startPerformanceCounters.delta(to: stopPerformanceCounters, overhead: timingOverhead)
+                    if instructionsRequested, delta.instructions > 0 {
+                        statistics[BenchmarkMetric.instructions.index].add(Int(delta.instructions))
                     }
-                    if delta > 0 {
-                        statistics[BenchmarkMetric.instructions.index].add(Int(delta))
+                    if cyclesRequested, delta.cycles > 0 {
+                        statistics[BenchmarkMetric.cycles.index].add(Int(delta.cycles))
                     }
                 }
             }

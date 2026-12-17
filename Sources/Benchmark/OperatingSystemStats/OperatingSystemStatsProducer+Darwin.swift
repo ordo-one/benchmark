@@ -82,7 +82,7 @@ final class OperatingSystemStatsProducer: Sendable {
         var bytesWritten: UInt64 = 0
     }
 
-    private func getRusage() -> rusage_info_current {
+    private func getRusage() -> rusage_info_current? {
         var usage = rusage_info_current()
 
         let result = withUnsafeMutablePointer(to: &usage) {
@@ -93,6 +93,7 @@ final class OperatingSystemStatsProducer: Sendable {
 
         if result != 0 {
             print("proc_pid_rusage returned an error \(errno)")
+            return nil
         }
 
         return usage
@@ -204,7 +205,7 @@ final class OperatingSystemStatsProducer: Sendable {
         if metrics.contains(.writeBytesPhysical) || metrics.contains(.writeBytesPhysical)
             || metrics.contains(.writeSyscalls) || metrics.contains(.instructions)
         {
-            usage = getRusage()
+            usage = getRusage() ?? .init()
         }
 
         let stats = OperatingSystemStats(
@@ -234,6 +235,12 @@ final class OperatingSystemStatsProducer: Sendable {
     func metricSupported(_ metric: BenchmarkMetric) -> Bool {
         #if canImport(Darwin)
         switch metric {
+        case .cycles:
+            #if os(macOS)
+            return true
+            #else
+            return false
+            #endif
         case .readSyscalls:
             return false
         case .writeBytesLogical:
@@ -261,7 +268,7 @@ final class OperatingSystemStatsProducer: Sendable {
     func makePerformanceCounters() -> PerformanceCounters {
         #if os(macOS)
         let performanceCounters = getRusage()
-        return .init(instructions: performanceCounters.ri_instructions)
+        return .init(instructions: performanceCounters?.ri_instructions, cycles: performanceCounters?.ri_cycles)
         #else
         return .init()
         #endif

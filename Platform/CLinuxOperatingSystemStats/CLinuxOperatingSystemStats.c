@@ -18,7 +18,6 @@
 #include <string.h> // memset
 #include <sys/ioctl.h>
 #include <sys/resource.h>
-#include <errno.h>
 
 static void CLinuxPerformanceCountersInit();
 static void CLinuxPerformanceCountersDeinit();
@@ -39,15 +38,17 @@ void myDestructor(void) {
     CLinuxPerformanceCountersDeinit();
 }
 
-struct performance_counters_context {
+/// @brief Per-CPU file descriptors for each available performance counter.
+static struct performance_counters_context {
     int cpuCount;
-	int *cpus;
-	int *fds;
-} performance_counters_context;
+    int *instructionsFDs;
+    int *cyclesFDs;
+} performanceCountersContext;
 
-struct performance_counters_context performanceCountersContext = {0, NULL, NULL};
-
-// Utility function to read CPU IDs from /proc/cpuinfo, thanks to ChatGPT...
+/// @brief Reads CPU identifiers from /proc/cpuinfo.
+/// @param cpu_array Array to store the CPU identifiers.
+/// @param max_cpus Maximum number of CPUs to read.
+/// @return Number of CPU identifiers stored, or -1 if /proc/cpuinfo could not be opened.
 int get_cpu_identifiers(int *cpu_array, int max_cpus) {
     FILE *file = fopen("/proc/cpuinfo", "r");
     char line[256];
@@ -75,31 +76,34 @@ int get_cpu_identifiers(int *cpu_array, int max_cpus) {
     return cpu_count;
 }
 
-static void CLinuxPerformanceCountersInit() {
-    int cpu, errorCode, readCPUCount, i;
-    struct perf_event_attr  pe;
+/// @brief Closes the first cpuCount file descriptors and frees the array.
+/// @param fds Array of file descriptors, or NULL.
+/// @param cpuCount Number of descriptors successfully opened.
+static void closePerformanceCounterFDs(int *fds, int cpuCount) {
+    if (fds) {
+        for (int cpu = 0; cpu < cpuCount; cpu++) {
+            close(fds[cpu]);
+        }
+        free(fds);
+    }
+}
 
-    performanceCountersContext.cpuCount = (int)sysconf(_SC_NPROCESSORS_ONLN);
-    performanceCountersContext.cpus = (int *)calloc(sizeof(int), performanceCountersContext.cpuCount);
-    performanceCountersContext.fds = (int *)calloc(sizeof(int), performanceCountersContext.cpuCount);
-
-     if (!performanceCountersContext.cpus || !performanceCountersContext.fds) {
-        performanceCountersContext.cpuCount = 0;
-        perror("Failed to allocate memory for CPUs or FDs");
-        return;
+/// @brief Opens one disabled performance counter per CPU for the calling thread.
+/// @param cpus Array of CPU identifiers.
+/// @param cpuCount Number of CPUs.
+/// @param config Hardware event to count.
+/// @return File descriptors in the same order as cpus, or NULL on failure.
+static int *openPerformanceCounter(const int *cpus, int cpuCount, unsigned long long config) {
+    int *fds = calloc(cpuCount, sizeof(int));
+    if (!fds) {
+        return NULL;
     }
 
-    readCPUCount = get_cpu_identifiers(performanceCountersContext.cpus, performanceCountersContext.cpuCount);
-    if (performanceCountersContext.cpuCount != readCPUCount) {
-        performanceCountersContext.cpuCount = 0;
-        fprintf(stderr, "CLinuxPerformanceCountersInit, internal error in cpuCount %d != readCPUCount %d\n", performanceCountersContext.cpuCount, readCPUCount);
-        return;
-    }
-
+    struct perf_event_attr pe;
     memset(&pe, 0, sizeof(pe));
     pe.type = PERF_TYPE_HARDWARE;
     pe.size = sizeof(pe);
-    pe.config = PERF_COUNT_HW_INSTRUCTIONS;
+    pe.config = config;
     pe.disabled = 1;
     pe.exclude_kernel = 1;
     pe.exclude_hv = 1;
@@ -108,72 +112,132 @@ static void CLinuxPerformanceCountersInit() {
     pe.inherit_stat = 1;
     pe.pinned = 1;
 
-    for (cpu = 0; cpu < performanceCountersContext.cpuCount; cpu++) {
-        performanceCountersContext.fds[cpu] = syscall(SYS_perf_event_open, &pe, 0, performanceCountersContext.cpus[cpu], -1, 0);
-        errorCode = errno;
-        if (performanceCountersContext.fds[cpu] == -1) {
-            performanceCountersContext.cpuCount = 0;
-//            fprintf(stderr, "Can't enable performance counters for instructions metric, error in perf_event_open syscall, failed with [%d], error: %s\n", errorCode, strerror(errorCode));
-            return;
-        } 
-    }
-    return;
-}
-
-static void CLinuxPerformanceCountersDeinit() {
-    int cpu;
-    for (cpu = 0; cpu < performanceCountersContext.cpuCount; cpu ++) {
-        close(performanceCountersContext.fds[cpu]);
-    }
-}
-
-void CLinuxPerformanceCountersEnable() {
-    int cpu;
-    for (cpu = 0; cpu < performanceCountersContext.cpuCount; cpu ++) {
-        ioctl(performanceCountersContext.fds[cpu], PERF_EVENT_IOC_ENABLE, 0);
-        ioctl(performanceCountersContext.fds[cpu], PERF_EVENT_IOC_RESET, 0);
-    }
-}
-
-void CLinuxPerformanceCountersDisable() {
-    int cpu;
-    for (cpu = 0; cpu < performanceCountersContext.cpuCount; cpu ++) {
-        ioctl(performanceCountersContext.fds[cpu], PERF_EVENT_IOC_DISABLE, 0);
-    }
-}
-
-void CLinuxPerformanceCountersReset() {
-    int cpu;
-    for (cpu = 0; cpu < performanceCountersContext.cpuCount; cpu ++) {
-        ioctl(performanceCountersContext.fds[cpu], PERF_EVENT_IOC_RESET, 0);
-    }
-}
-
-void CLinuxPerformanceCountersCurrent(struct performanceCounters *performanceCounters) {
-    int cpu;
-    unsigned long long readCounter = 0;
-    ssize_t bytesRead;
-
-    // Loop through each CPU to read the counter values
-    for (cpu = 0; cpu < performanceCountersContext.cpuCount; cpu++) {
-        bytesRead = read(performanceCountersContext.fds[cpu], &readCounter, sizeof(readCounter));
-        
-        if (bytesRead == 0) { // Pinned error state, should reenable the counters for this cpu
-            ioctl(performanceCountersContext.fds[cpu], PERF_EVENT_IOC_ENABLE, 0);
-            ioctl(performanceCountersContext.fds[cpu], PERF_EVENT_IOC_RESET, 0);
-            continue;
-        } else if (bytesRead == -1) {
-            continue;  // Continue with the next CPU in case of error
-        } else if (bytesRead != sizeof(readCounter)) {
-            continue;  // Continue with the next CPU in case of incomplete data
+    for (int cpu = 0; cpu < cpuCount; cpu++) {
+        fds[cpu] = syscall(SYS_perf_event_open, &pe, 0, cpus[cpu], -1, 0);
+        if (fds[cpu] == -1) {
+            closePerformanceCounterFDs(fds, cpu);
+            return NULL;
         }
-
-        performanceCounters->instructions += readCounter;
     }
-  
-    return;
+    return fds;
 }
 
+/// @brief Opens instruction and cycle counters independently so either can be used on its own.
+static void CLinuxPerformanceCountersInit() {
+    int cpuCount = (int)sysconf(_SC_NPROCESSORS_ONLN);
+    if (cpuCount <= 0) {
+        return;
+    }
+
+    int *cpus = calloc(cpuCount, sizeof(int));
+    if (!cpus) {
+        perror("Failed to allocate memory for CPUs");
+        return;
+    }
+
+    int readCPUCount = get_cpu_identifiers(cpus, cpuCount);
+    if (cpuCount != readCPUCount) {
+        fprintf(stderr, "CLinuxPerformanceCountersInit, internal error in cpuCount %d != readCPUCount %d\n", cpuCount, readCPUCount);
+        free(cpus);
+        return;
+    }
+
+    performanceCountersContext.cpuCount = cpuCount;
+    performanceCountersContext.instructionsFDs = openPerformanceCounter(cpus, cpuCount, PERF_COUNT_HW_INSTRUCTIONS);
+    performanceCountersContext.cyclesFDs = openPerformanceCounter(cpus, cpuCount, PERF_COUNT_HW_CPU_CYCLES);
+    free(cpus);
+}
+
+/// @brief Closes the counters and frees their file descriptor arrays.
+static void CLinuxPerformanceCountersDeinit() {
+    closePerformanceCounterFDs(performanceCountersContext.instructionsFDs, performanceCountersContext.cpuCount);
+    closePerformanceCounterFDs(performanceCountersContext.cyclesFDs, performanceCountersContext.cpuCount);
+}
+
+/// @brief Reports which counters were opened successfully on every CPU.
+/// @return Bitmask of available performance counters.
+unsigned int CLinuxPerformanceCountersSupported(void) {
+    return (performanceCountersContext.instructionsFDs ? CLinuxPerformanceCounterInstructions : 0)
+        | (performanceCountersContext.cyclesFDs ? CLinuxPerformanceCounterCycles : 0);
+}
+
+/// @brief Sends an ioctl command to the selected counters on each CPU.
+/// @param counters Bitmask of requested counters. Unavailable counters are ignored.
+/// @param command PERF_EVENT_IOC_ENABLE, PERF_EVENT_IOC_DISABLE, or PERF_EVENT_IOC_RESET.
+static void controlPerformanceCounters(unsigned int counters, unsigned long command) {
+    counters &= CLinuxPerformanceCountersSupported();
+    for (int cpu = 0; cpu < performanceCountersContext.cpuCount; cpu++) {
+        if (counters & CLinuxPerformanceCounterInstructions) {
+            ioctl(performanceCountersContext.instructionsFDs[cpu], command, 0);
+        }
+        if (counters & CLinuxPerformanceCounterCycles) {
+            ioctl(performanceCountersContext.cyclesFDs[cpu], command, 0);
+        }
+    }
+}
+
+/// @brief Enables and resets the specified performance counters.
+/// @param counters Bitmask of performance counters to enable.
+void CLinuxPerformanceCountersEnable(unsigned int counters) {
+    controlPerformanceCounters(counters, PERF_EVENT_IOC_ENABLE);
+    controlPerformanceCounters(counters, PERF_EVENT_IOC_RESET);
+}
+
+/// @brief Disables the specified performance counters.
+/// @param counters Bitmask of performance counters to disable.
+void CLinuxPerformanceCountersDisable(unsigned int counters) {
+    controlPerformanceCounters(counters, PERF_EVENT_IOC_DISABLE);
+}
+
+/// @brief Resets the specified performance counters.
+/// @param counters Bitmask of performance counters to reset.
+void CLinuxPerformanceCountersReset(unsigned int counters) {
+    controlPerformanceCounters(counters, PERF_EVENT_IOC_RESET);
+}
+
+/// @brief Sums one performance counter across the specified CPUs.
+/// @param fds Array of file descriptors for the performance counters.
+/// @param cpuCount Number of CPUs (size of the fds array).
+/// @param value Receives the sum only if every read succeeds.
+/// @return 1 on success, or 0 if any read fails or is incomplete.
+static int readPerformanceCounter(const int *fds, int cpuCount, unsigned long long *value) {
+    unsigned long long total = 0;
+    for (int cpu = 0; cpu < cpuCount; cpu++) {
+        unsigned long long readCounter;
+        ssize_t bytesRead = read(fds[cpu], &readCounter, sizeof(readCounter));
+        if (bytesRead == 0) { // Pinned error state, should reenable the counters for this cpu
+            ioctl(fds[cpu], PERF_EVENT_IOC_ENABLE, 0);
+            ioctl(fds[cpu], PERF_EVENT_IOC_RESET, 0);
+        }
+        if (bytesRead != sizeof(readCounter)) {
+            return 0;
+        }
+        total += readCounter;
+    }
+    *value = total;
+    return 1;
+}
+
+/// @brief Reads the current values of the specified performance counters.
+/// @param counters Bitmask of performance counters to read.
+/// @param performanceCounters Only the fields for successfully read counters are updated.
+/// @return Bitmask of counters read successfully on every CPU.
+unsigned int CLinuxPerformanceCountersCurrent(unsigned int counters, struct performanceCounters *performanceCounters) {
+    counters &= CLinuxPerformanceCountersSupported();
+    if ((counters & CLinuxPerformanceCounterInstructions)
+        && !readPerformanceCounter(performanceCountersContext.instructionsFDs, performanceCountersContext.cpuCount, &performanceCounters->instructions)) {
+        counters &= ~CLinuxPerformanceCounterInstructions;
+    }
+    if ((counters & CLinuxPerformanceCounterCycles)
+        && !readPerformanceCounter(performanceCountersContext.cyclesFDs, performanceCountersContext.cpuCount, &performanceCounters->cycles)) {
+        counters &= ~CLinuxPerformanceCounterCycles;
+    }
+    return counters;
+}
+
+/// @brief Parses I/O syscall and byte counts.
+/// @param s String containing the I/O statistics (e.g., from /proc/self/io).
+/// @param ioStats Pointer to the structure to store the parsed I/O statistics.
 void CLinuxIOStats(const char *s, struct ioStats *ioStats) {
     sscanf(s, "rchar: %lld\nwchar: %lld\nsyscr: %lld\nsyscw: %lld\nread_bytes: %lld\nwrite_bytes: %lld\n%*s",
            &ioStats->readBytesLogical, &ioStats->writeBytesLogical,
@@ -182,11 +246,14 @@ void CLinuxIOStats(const char *s, struct ioStats *ioStats) {
     return;
 }
 
+/// @brief Parses the thread count and memory usage of a process.
+/// @param s String containing the process statistics (e.g., from /proc/self/stat).
+/// @param processStats Pointer to the structure to store the process statistics.
 void CLinuxProcessStats(const char *s, struct processStats *processStats) {
     long threads;
     long peakMemoryVirtual;
     long peakMemoryResident;
-    
+
     sscanf(s, "%*d %*s %*c %*d %*d %*d %*d %*d %*u %*lu %*lu %*lu %*lu %*lu %*lu %*ld %*ld %*ld %*ld %ld %*ld %*llu %lu %ld %*lu %*lu %*lu %*lu %*lu %*lu %*lu %*lu %*lu %*lu %*lu %*lu %*lu %*d %*d %*u %*u %*llu %*lu %*ld %*lu %*lu %*lu %*lu %*lu %*lu %*lu %*d",
            &threads, &peakMemoryVirtual, &peakMemoryResident);
 
@@ -195,7 +262,9 @@ void CLinuxProcessStats(const char *s, struct processStats *processStats) {
     processStats->peakMemoryResident = peakMemoryResident;
 }
 
-// /proc/self/stat reports CPU time in USER_HZ ticks (10ms), getrusage() in microseconds.
+/// @brief Reads the calling process's user, system and total CPU time in nanoseconds.
+/// getrusage() reports CPU time in microseconds, while /proc/self/stat reports clock ticks.
+/// @param cpuTimeStats Receives the CPU times, or zeros if getrusage() fails.
 void CLinuxCPUTimeStats(struct cpuTimeStats *cpuTimeStats) {
     struct rusage usage;
 

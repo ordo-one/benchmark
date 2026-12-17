@@ -40,6 +40,7 @@ final class OperatingSystemStatsProducer: Sendable {
         var peakMemoryVirtual: Int = 0
         var sampleRate: Int = 10_000
         var metrics: Set<BenchmarkMetric>?
+        var performanceCounterMask: CUnsignedInt = 0
         var runState: RunState = .running
     }
 
@@ -112,7 +113,17 @@ final class OperatingSystemStatsProducer: Sendable {
     }
 
     func configureMetrics(_ metrics: Set<BenchmarkMetric>) {
-        sampling.withLock { $0.metrics = metrics }
+        var mask: CUnsignedInt = 0
+        if metrics.contains(.instructions) {
+            mask |= CUnsignedInt(CLinuxPerformanceCounterInstructions)
+        }
+        if metrics.contains(.cycles) {
+            mask |= CUnsignedInt(CLinuxPerformanceCounterCycles)
+        }
+        sampling.withLock { state in
+            state.metrics = metrics
+            state.performanceCounterMask = mask
+        }
     }
 
     func makeOperatingSystemStats() -> OperatingSystemStats {
@@ -170,6 +181,10 @@ final class OperatingSystemStatsProducer: Sendable {
 
     func metricSupported(_ metric: BenchmarkMetric) -> Bool {
         switch metric {
+        case .instructions:
+            return CLinuxPerformanceCountersSupported() & CUnsignedInt(CLinuxPerformanceCounterInstructions) != 0
+        case .cycles:
+            return CLinuxPerformanceCountersSupported() & CUnsignedInt(CLinuxPerformanceCounterCycles) != 0
         case .syscalls:
             return false
         case .contextSwitches:
@@ -243,22 +258,29 @@ final class OperatingSystemStatsProducer: Sendable {
         semaphore.wait()
     }
 
+    private var performanceCounterMask: CUnsignedInt {
+        sampling.withLock { $0.performanceCounterMask }
+    }
+
     func enablePerformanceCounters() {
-        CLinuxPerformanceCountersEnable()
+        CLinuxPerformanceCountersEnable(performanceCounterMask)
     }
 
     func disablePerformanceCounters() {
-        CLinuxPerformanceCountersDisable()
+        CLinuxPerformanceCountersDisable(performanceCounterMask)
     }
 
     func resetPerformanceCounters() {
-        CLinuxPerformanceCountersReset()
+        CLinuxPerformanceCountersReset(performanceCounterMask)
     }
 
     func makePerformanceCounters() -> PerformanceCounters {
         var performanceCounters: performanceCounters = .init()
-        CLinuxPerformanceCountersCurrent(&performanceCounters)
-        return .init(instructions: performanceCounters.instructions)
+        let counters = CLinuxPerformanceCountersCurrent(performanceCounterMask, &performanceCounters)
+        return .init(
+            instructions: counters & CUnsignedInt(CLinuxPerformanceCounterInstructions) != 0 ? performanceCounters.instructions : nil,
+            cycles: counters & CUnsignedInt(CLinuxPerformanceCounterCycles) != 0 ? performanceCounters.cycles : nil
+        )
     }
 }
 #endif
