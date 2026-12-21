@@ -45,4 +45,30 @@ struct OperatingSystemStats {
 struct PerformanceCounters {
     /// The number instructions executed
     var instructions: UInt64 = 0
+    /// Nanoseconds the counters were enabled (Linux only)
+    var timeEnabled: UInt64 = 0
+    /// Nanoseconds the counters were counting (Linux only)
+    var timeRunning: UInt64 = 0
+    /// False if the counters are unavailable or could not be read
+    var valid = true
+
+    /// The instructions executed between `start` and `stop`, or nil when they were not all counted:
+    /// a read failed, the kernel multiplexed a counter out for part of the interval, or the count
+    /// went backwards.
+    static func instructions(from start: Self, to stop: Self) -> UInt64? {
+        guard start.valid, stop.valid, stop.instructions >= start.instructions,
+            stop.timeEnabled >= start.timeEnabled, stop.timeRunning >= start.timeRunning
+        else {
+            return nil
+        }
+        // Each counter's times are read at a slightly different moment, so allow some slack:
+        // 2 µs, or 0.1% of the interval for long ones.
+        let enabled = stop.timeEnabled - start.timeEnabled
+        let running = stop.timeRunning - start.timeRunning
+        let slack = max(2_000, enabled / 1_000)
+        guard running + slack >= enabled else {
+            return nil
+        }
+        return stop.instructions - start.instructions
+    }
 }
