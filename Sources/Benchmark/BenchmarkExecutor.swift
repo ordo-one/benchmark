@@ -164,15 +164,21 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
         var timingOverheadInInstructions: UInt64 = 0
         if performanceCountersRequested {
             let numberOfMeasurements: UInt64 = 5
+            var validMeasurements: UInt64 = 0
             operatingSystemStatsProducer.enablePerformanceCounters()
             for _ in 0..<numberOfMeasurements {
                 blackHole(BenchmarkClock.now)
                 let statsOne = operatingSystemStatsProducer.makePerformanceCounters()
                 blackHole(BenchmarkClock.now) // must be as close to last in closure as possible
                 let statsTwo = operatingSystemStatsProducer.makePerformanceCounters()
-                timingOverheadInInstructions += max((statsTwo.instructions - statsOne.instructions), 0)
+                if let instructions = PerformanceCounters.instructions(from: statsOne, to: statsTwo) {
+                    timingOverheadInInstructions += instructions
+                    validMeasurements += 1
+                }
             }
-            timingOverheadInInstructions /= numberOfMeasurements
+            if validMeasurements > 0 {
+                timingOverheadInInstructions /= validMeasurements
+            }
             operatingSystemStatsProducer.disablePerformanceCounters()
         }
 
@@ -418,14 +424,19 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
                     statistics[BenchmarkMetric.writeBytesPhysical.index].add(Int(delta))
                 }
 
-                if performanceCountersRequested {
-                    delta = Int(stopPerformanceCounters.instructions - startPerformanceCounters.instructions)
+                // A sample whose instructions were not all counted is left out rather than recorded short.
+                if performanceCountersRequested,
+                    var instructions = PerformanceCounters.instructions(
+                        from: startPerformanceCounters,
+                        to: stopPerformanceCounters
+                    )
+                {
                     // remove overhead of startTime = BenchmarkClock.now, later we should measure dummy void benchmark
-                    if delta > timingOverheadInInstructions {
-                        delta -= Int(timingOverheadInInstructions)
+                    if instructions > timingOverheadInInstructions {
+                        instructions -= timingOverheadInInstructions
                     }
-                    if delta > 0 {
-                        statistics[BenchmarkMetric.instructions.index].add(Int(delta))
+                    if instructions > 0 {
+                        statistics[BenchmarkMetric.instructions.index].add(Int(clamping: instructions))
                     }
                 }
             }

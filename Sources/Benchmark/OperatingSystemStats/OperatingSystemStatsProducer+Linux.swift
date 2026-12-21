@@ -258,7 +258,12 @@ final class OperatingSystemStatsProducer: Sendable {
     func makePerformanceCounters() -> PerformanceCounters {
         var performanceCounters: performanceCounters = .init()
         CLinuxPerformanceCountersCurrent(&performanceCounters)
-        return .init(instructions: performanceCounters.instructions)
+        return .init(
+            instructions: performanceCounters.instructions,
+            timeEnabled: performanceCounters.timeEnabled,
+            timeRunning: performanceCounters.timeRunning,
+            valid: performanceCounters.valid != 0
+        )
     }
 }
 #endif
