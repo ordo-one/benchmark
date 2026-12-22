@@ -44,33 +44,36 @@ struct OperatingSystemStats {
 
 struct PerformanceCounters {
     /// The number of instructions executed
-    var instructions: UInt64?
+    var instructions = Counter()
     /// The number of CPU cycles elapsed
-    var cycles: UInt64?
+    var cycles = Counter()
 
-    struct Delta {
-        var instructions: UInt64 = 0
-        var cycles: UInt64 = 0
-    }
+    struct Counter {
+        var value: UInt64?
+        /// Nanoseconds the counter was enabled (Linux only)
+        var timeEnabled: UInt64 = 0
+        /// Nanoseconds the counter was counting (Linux only)
+        var timeRunning: UInt64 = 0
 
-    func delta(to other: Self, overhead: Delta = .init()) -> Delta {
-        var delta = Delta()
-        if let start = instructions, let stop = other.instructions, stop > start {
-            let instructions = stop - start
-            if instructions > overhead.instructions {
-                delta.instructions = instructions - overhead.instructions
-            } else {
-                delta.instructions = instructions
+        /// The events counted between this reading and `other`, or nil when they were not all counted:
+        /// a read failed, the kernel multiplexed the counter out for part of the interval, or the count
+        /// went backwards.
+        func delta(to other: Self, overhead: UInt64 = 0) -> UInt64? {
+            guard let start = value, let stop = other.value, stop >= start,
+                other.timeEnabled >= timeEnabled, other.timeRunning >= timeRunning
+            else {
+                return nil
             }
-        }
-        if let start = cycles, let stop = other.cycles, stop > start {
-            let cycles = stop - start
-            if cycles > overhead.cycles {
-                delta.cycles = cycles - overhead.cycles
-            } else {
-                delta.cycles = cycles
+            // Each counter's times are read at a slightly different moment, so allow some slack:
+            // 2 µs, or 0.1% of the interval for long ones.
+            let enabled = other.timeEnabled - timeEnabled
+            let running = other.timeRunning - timeRunning
+            let slack = max(2_000, enabled / 1_000)
+            guard running >= enabled || enabled - running <= slack else {
+                return nil
             }
+            let delta = stop - start
+            return delta > overhead ? delta - overhead : delta
         }
-        return delta
     }
 }

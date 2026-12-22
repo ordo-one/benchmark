@@ -27,6 +27,13 @@ final class OperatingSystemStatsProducer: Sendable {
     /// Written by the sampling thread, read by the benchmark thread.
     let sampling = Mutex(SamplingState())
 
+    private var performanceCounterMask: CUnsignedInt {
+        get { performanceCounterMaskStorage.load(ordering: .relaxed) }
+        set { performanceCounterMaskStorage.store(newValue, ordering: .relaxed) }
+    }
+
+    private let performanceCounterMaskStorage = Atomic<CUnsignedInt>(0)
+
     enum RunState {
         case running
         case shuttingDown
@@ -40,7 +47,6 @@ final class OperatingSystemStatsProducer: Sendable {
         var peakMemoryVirtual: Int = 0
         var sampleRate: Int = 10_000
         var metrics: Set<BenchmarkMetric>?
-        var performanceCounterMask: CUnsignedInt = 0
         var runState: RunState = .running
     }
 
@@ -120,10 +126,8 @@ final class OperatingSystemStatsProducer: Sendable {
         if metrics.contains(.cycles) {
             mask |= CUnsignedInt(CLinuxPerformanceCounterCycles)
         }
-        sampling.withLock { state in
-            state.metrics = metrics
-            state.performanceCounterMask = mask
-        }
+        performanceCounterMask = mask
+        sampling.withLock { $0.metrics = metrics }
     }
 
     func makeOperatingSystemStats() -> OperatingSystemStats {
@@ -258,10 +262,6 @@ final class OperatingSystemStatsProducer: Sendable {
         semaphore.wait()
     }
 
-    private var performanceCounterMask: CUnsignedInt {
-        sampling.withLock { $0.performanceCounterMask }
-    }
-
     func enablePerformanceCounters() {
         CLinuxPerformanceCountersEnable(performanceCounterMask)
     }
@@ -278,8 +278,16 @@ final class OperatingSystemStatsProducer: Sendable {
         var performanceCounters: performanceCounters = .init()
         let counters = CLinuxPerformanceCountersCurrent(performanceCounterMask, &performanceCounters)
         return .init(
-            instructions: counters & CUnsignedInt(CLinuxPerformanceCounterInstructions) != 0 ? performanceCounters.instructions : nil,
-            cycles: counters & CUnsignedInt(CLinuxPerformanceCounterCycles) != 0 ? performanceCounters.cycles : nil
+            instructions: .init(
+                value: counters & CUnsignedInt(CLinuxPerformanceCounterInstructions) != 0 ? performanceCounters.instructions.value : nil,
+                timeEnabled: performanceCounters.instructions.timeEnabled,
+                timeRunning: performanceCounters.instructions.timeRunning
+            ),
+            cycles: .init(
+                value: counters & CUnsignedInt(CLinuxPerformanceCounterCycles) != 0 ? performanceCounters.cycles.value : nil,
+                timeEnabled: performanceCounters.cycles.timeEnabled,
+                timeRunning: performanceCounters.cycles.timeRunning
+            )
         )
     }
 }

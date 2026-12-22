@@ -135,15 +135,15 @@ final class BenchmarkTests: XCTestCase {
     func testExecutorMeasuresCycles() async throws {
         let executor = BenchmarkExecutor(quiet: true)
         let producer = executor.operatingSystemStatsProducer
+        #if canImport(Darwin)
         try XCTSkipUnless(producer.metricSupported(.cycles), "CPU cycles are unavailable")
-        #if os(macOS)
-        try XCTSkipIf(producer.makePerformanceCounters().cycles == 0, "macOS is not reporting CPU cycles")
+        try XCTSkipIf(producer.makePerformanceCounters().cycles.value == 0, "macOS is not reporting CPU cycles")
         #endif
 
         Benchmark.testSkipBenchmarkRegistrations = true
         defer { Benchmark.testSkipBenchmarkRegistrations = false }
 
-        for metrics: [BenchmarkMetric] in [[.cycles], [.cycles, .instructions], [.instructions]] {
+        for metrics: [BenchmarkMetric] in [[.cycles], [.cycles, .instructions], [.instructions], [.wallClock, .instructions, .cycles]] {
             let benchmark = try XCTUnwrap(
                 Benchmark(
                     "testExecutorMeasuresCycles",

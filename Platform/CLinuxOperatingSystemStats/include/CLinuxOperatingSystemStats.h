@@ -38,9 +38,15 @@ struct cpuTimeStats {
 
 void CLinuxCPUTimeStats(struct cpuTimeStats *cpuTimeStats);
 
+struct performanceCounter {
+    unsigned long long value;
+    unsigned long long timeEnabled; // ns the counters were enabled (largest of them)
+    unsigned long long timeRunning; // ns the counters were counting (sum of them)
+};
+
 struct performanceCounters {
-    unsigned long long instructions;
-    unsigned long long cycles;
+    struct performanceCounter instructions;
+    struct performanceCounter cycles;
 } performanceCounters;
 
 #define CLinuxPerformanceCounterInstructions 1

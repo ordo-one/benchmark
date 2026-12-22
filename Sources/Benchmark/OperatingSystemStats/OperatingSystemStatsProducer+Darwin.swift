@@ -268,7 +268,10 @@ final class OperatingSystemStatsProducer: Sendable {
     func makePerformanceCounters() -> PerformanceCounters {
         #if os(macOS)
         let performanceCounters = getRusage()
-        return .init(instructions: performanceCounters?.ri_instructions, cycles: performanceCounters?.ri_cycles)
+        return .init(
+            instructions: .init(value: performanceCounters?.ri_instructions),
+            cycles: .init(value: performanceCounters?.ri_cycles)
+        )
         #else
         return .init()
         #endif

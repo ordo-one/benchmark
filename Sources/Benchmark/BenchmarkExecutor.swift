@@ -163,21 +163,33 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
 
         let instructionsRequested = operatingSystemMetricsRequested.contains(.instructions)
         let cyclesRequested = operatingSystemMetricsRequested.contains(.cycles)
-        var timingOverhead = PerformanceCounters.Delta()
+        var timingOverheadInInstructions: UInt64 = 0
+        var timingOverheadInCycles: UInt64 = 0
         if performanceCountersRequested {
             let numberOfMeasurements: UInt64 = 5
+            var validInstructionMeasurements: UInt64 = 0
+            var validCycleMeasurements: UInt64 = 0
             operatingSystemStatsProducer.enablePerformanceCounters()
             for _ in 0..<numberOfMeasurements {
                 blackHole(BenchmarkClock.now)
                 let statsOne = operatingSystemStatsProducer.makePerformanceCounters()
                 blackHole(BenchmarkClock.now) // must be as close to last in closure as possible
                 let statsTwo = operatingSystemStatsProducer.makePerformanceCounters()
-                let delta = statsOne.delta(to: statsTwo)
-                timingOverhead.instructions += delta.instructions
-                timingOverhead.cycles += delta.cycles
+                if instructionsRequested, let instructions = statsOne.instructions.delta(to: statsTwo.instructions) {
+                    timingOverheadInInstructions += instructions
+                    validInstructionMeasurements += 1
+                }
+                if cyclesRequested, let cycles = statsOne.cycles.delta(to: statsTwo.cycles) {
+                    timingOverheadInCycles += cycles
+                    validCycleMeasurements += 1
+                }
             }
-            timingOverhead.instructions /= numberOfMeasurements
-            timingOverhead.cycles /= numberOfMeasurements
+            if validInstructionMeasurements > 0 {
+                timingOverheadInInstructions /= validInstructionMeasurements
+            }
+            if validCycleMeasurements > 0 {
+                timingOverheadInCycles /= validCycleMeasurements
+            }
             operatingSystemStatsProducer.disablePerformanceCounters()
         }
 
@@ -423,14 +435,21 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
                     statistics[BenchmarkMetric.writeBytesPhysical.index].add(Int(delta))
                 }
 
-                if performanceCountersRequested {
-                    let delta = startPerformanceCounters.delta(to: stopPerformanceCounters, overhead: timingOverhead)
-                    if instructionsRequested, delta.instructions > 0 {
-                        statistics[BenchmarkMetric.instructions.index].add(Int(delta.instructions))
-                    }
-                    if cyclesRequested, delta.cycles > 0 {
-                        statistics[BenchmarkMetric.cycles.index].add(Int(delta.cycles))
-                    }
+                if instructionsRequested,
+                    let instructions = startPerformanceCounters.instructions.delta(
+                        to: stopPerformanceCounters.instructions,
+                        overhead: timingOverheadInInstructions
+                    ), instructions > 0
+                {
+                    statistics[BenchmarkMetric.instructions.index].add(Int(clamping: instructions))
+                }
+                if cyclesRequested,
+                    let cycles = startPerformanceCounters.cycles.delta(
+                        to: stopPerformanceCounters.cycles,
+                        overhead: timingOverheadInCycles
+                    ), cycles > 0
+                {
+                    statistics[BenchmarkMetric.cycles.index].add(Int(clamping: cycles))
                 }
             }
         }

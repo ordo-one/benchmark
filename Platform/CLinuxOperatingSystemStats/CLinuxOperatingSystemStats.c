@@ -19,14 +19,23 @@
 #include <sys/ioctl.h>
 #include <sys/resource.h>
 
-static void CLinuxPerformanceCountersInit();
-static void CLinuxPerformanceCountersDeinit();
+#include <dirent.h>
+
+#ifndef PERF_PMU_TYPE_SHIFT
+#define PERF_PMU_TYPE_SHIFT 32 // Extended hardware type, Linux 5.18+ (include/uapi/linux/perf_event.h)
+#endif
+
+#define MAX_CORE_PMUS 8
+#define ALL_PERFORMANCE_COUNTERS (CLinuxPerformanceCounterInstructions | CLinuxPerformanceCounterCycles)
+
+static void CLinuxPerformanceCountersInit(void);
+static void CLinuxPerformanceCountersDeinit(void);
 
 // We need to run constructors/destructors to be able to enable performance counters
 // before the GCD thread pool is initizlied, as Linux doesn't have the capability
 // to measure pre-existing thread under PMU for some reason. The perf interface
-// need each CPU to be tracked idependently and can only track the calling thread
-// and it's descendants (if set up properly), so we need to do this as early as possible.
+// can only track the calling thread and its descendants (if set up properly),
+// so we need to do this as early as possible.
 
 __attribute__((constructor))
 void startPerformanceCounters(void) {
@@ -38,140 +47,196 @@ void myDestructor(void) {
     CLinuxPerformanceCountersDeinit();
 }
 
-/// @brief Per-CPU file descriptors for each available performance counter.
+// One counter per requested event per core PMU, following the calling thread and its
+// descendants on any CPU (cpu = -1), the way `perf stat <cmd>` counts.
+// That is a single PMU on AMD, non-hybrid Intel and most Arm hosts, and one
+// per core type on hybrid CPUs (e.g. cpu_core and cpu_atom). Both events can
+// be read together when the PMU supports grouping them.
+//
+// Counting with one counter per CPU instead costs one read() per online CPU for
+// every sample, and the stop read is inside the timed window: on a 96 CPU host
+// that added ~73 ns to every iteration of a .kilo benchmark.
+struct performance_counter_fds {
+    int instructions;
+    int cycles;
+    int groupLeader;
+    int groupMember;
+};
+
 static struct performance_counters_context {
-    int cpuCount;
-    int *instructionsFDs;
-    int *cyclesFDs;
+    int count;
+    unsigned int supported;
+    struct performance_counter_fds pmus[MAX_CORE_PMUS];
 } performanceCountersContext;
 
-/// @brief Reads CPU identifiers from /proc/cpuinfo.
-/// @param cpu_array Array to store the CPU identifiers.
-/// @param max_cpus Maximum number of CPUs to read.
-/// @return Number of CPU identifiers stored, or -1 if /proc/cpuinfo could not be opened.
-int get_cpu_identifiers(int *cpu_array, int max_cpus) {
-    FILE *file = fopen("/proc/cpuinfo", "r");
-    char line[256];
-    int cpu_count = 0;
+// The group read layout adds the event count and returns both values after the shared times.
+struct performance_counter_group_read {
+    unsigned long long count;
+    unsigned long long timeEnabled;
+    unsigned long long timeRunning;
+    unsigned long long instructions;
+    unsigned long long cycles;
+};
 
-    if (!file) {
-        perror("Failed to open /proc/cpuinfo");
-        return -1;
-    }
-
-    while (fgets(line, sizeof(line), file)) {
-        if (strncmp(line, "processor", 9) == 0) {
-            int cpu_id;
-            if (sscanf(line, "processor : %d", &cpu_id) == 1) {
-                if (cpu_count < max_cpus) {
-                    cpu_array[cpu_count++] = cpu_id;
-                } else {
-                    fprintf(stderr, "Maximum CPU count reached (%d)\n", max_cpus);
-                    break;
-                }
-            }
-        }
-    }
-    fclose(file);
-    return cpu_count;
-}
-
-/// @brief Closes the first cpuCount file descriptors and frees the array.
-/// @param fds Array of file descriptors, or NULL.
-/// @param cpuCount Number of descriptors successfully opened.
-static void closePerformanceCounterFDs(int *fds, int cpuCount) {
-    if (fds) {
-        for (int cpu = 0; cpu < cpuCount; cpu++) {
-            close(fds[cpu]);
-        }
-        free(fds);
-    }
-}
-
-/// @brief Opens one disabled performance counter per CPU for the calling thread.
-/// @param cpus Array of CPU identifiers.
-/// @param cpuCount Number of CPUs.
-/// @param config Hardware event to count.
-/// @return File descriptors in the same order as cpus, or NULL on failure.
-static int *openPerformanceCounter(const int *cpus, int cpuCount, unsigned long long config) {
-    int *fds = calloc(cpuCount, sizeof(int));
-    if (!fds) {
-        return NULL;
-    }
-
+static int openPerformanceCounter(unsigned long long config, int groupFD, unsigned long long readFormatFlags) {
     struct perf_event_attr pe;
+
     memset(&pe, 0, sizeof(pe));
     pe.type = PERF_TYPE_HARDWARE;
     pe.size = sizeof(pe);
     pe.config = config;
-    pe.disabled = 1;
+    pe.read_format = PERF_FORMAT_TOTAL_TIME_ENABLED | PERF_FORMAT_TOTAL_TIME_RUNNING | readFormatFlags;
+    pe.disabled = groupFD == -1;
     pe.exclude_kernel = 1;
     pe.exclude_hv = 1;
     pe.inherit = 1;
 //    pe.inherit_thread = 1; // Disabled for now as Linux 5.13 is not in widespread use yet
     pe.inherit_stat = 1;
-    pe.pinned = 1;
+    // Not pinned: a pinned counter that loses its hardware counter (e.g. to a KVM guest's
+    // vPMU) goes into an error state and read() returns 0. A multiplexed counter is
+    // detected from its enabled and running times instead.
 
-    for (int cpu = 0; cpu < cpuCount; cpu++) {
-        fds[cpu] = syscall(SYS_perf_event_open, &pe, 0, cpus[cpu], -1, 0);
-        if (fds[cpu] == -1) {
-            closePerformanceCounterFDs(fds, cpu);
-            return NULL;
+    return (int)syscall(SYS_perf_event_open, &pe, 0, -1, groupFD, 0);
+}
+
+static void openPMUCounters(unsigned long long config) {
+    unsigned long long instructionsConfig = config | PERF_COUNT_HW_INSTRUCTIONS;
+    unsigned long long cyclesConfig = config | PERF_COUNT_HW_CPU_CYCLES;
+    struct performance_counter_fds fds = {
+        .instructions = openPerformanceCounter(instructionsConfig, -1, 0),
+        .cycles = openPerformanceCounter(cyclesConfig, -1, 0),
+        .groupLeader = -1,
+        .groupMember = -1,
+    };
+    unsigned int supported = (fds.instructions != -1 ? CLinuxPerformanceCounterInstructions : 0)
+        | (fds.cycles != -1 ? CLinuxPerformanceCounterCycles : 0);
+    if (!supported) {
+        return;
+    }
+
+    if (supported == ALL_PERFORMANCE_COUNTERS) {
+        fds.groupLeader = openPerformanceCounter(instructionsConfig, -1, PERF_FORMAT_GROUP);
+    }
+    if (fds.groupLeader != -1) {
+        struct performance_counter_group_read group;
+        fds.groupMember = openPerformanceCounter(cyclesConfig, fds.groupLeader, 0);
+        if (fds.groupMember == -1
+            || read(fds.groupLeader, &group, sizeof(group)) != (ssize_t)sizeof(group)
+            || group.count != 2) {
+            if (fds.groupMember != -1) {
+                close(fds.groupMember);
+                fds.groupMember = -1;
+            }
+            close(fds.groupLeader);
+            fds.groupLeader = -1;
         }
     }
-    return fds;
+
+    if (performanceCountersContext.count == 0) {
+        performanceCountersContext.supported = supported;
+    } else {
+        performanceCountersContext.supported &= supported;
+    }
+    performanceCountersContext.pmus[performanceCountersContext.count++] = fds;
 }
 
-/// @brief Opens instruction and cycle counters independently so either can be used on its own.
-static void CLinuxPerformanceCountersInit() {
-    int cpuCount = (int)sysconf(_SC_NPROCESSORS_ONLN);
-    if (cpuCount <= 0) {
+// Reads the perf PMU type of a sysfs PMU directory, or -1.
+static long readPMUType(const char *pmuName) {
+    char path[512];
+    long type = -1;
+    FILE *file;
+
+    snprintf(path, sizeof(path), "/sys/bus/event_source/devices/%s/type", pmuName);
+    file = fopen(path, "r");
+    if (!file) {
+        return -1;
+    }
+    if (fscanf(file, "%ld", &type) != 1) {
+        type = -1;
+    }
+    fclose(file);
+    return type;
+}
+
+// On heterogeneous CPUs each core type has its own PMU, listed in sysfs with a `cpus` file
+// (the same test perf uses). A plain PERF_TYPE_HARDWARE counter with cpu = -1 binds to only
+// one of them, so it would miss events on the other core types. Open the
+// counters for each core PMU with the extended type instead.
+static int openPerCorePMUCounters(void) {
+    DIR *dir;
+    struct dirent *entry;
+    char path[512];
+
+    dir = opendir("/sys/bus/event_source/devices");
+    if (!dir) {
+        return 0;
+    }
+
+    while ((entry = readdir(dir)) != NULL && performanceCountersContext.count < MAX_CORE_PMUS) {
+        long type;
+
+        if (entry->d_name[0] == '.') {
+            continue;
+        }
+        snprintf(path, sizeof(path), "/sys/bus/event_source/devices/%s/cpus", entry->d_name);
+        if (access(path, F_OK) != 0) {
+            continue;
+        }
+        type = readPMUType(entry->d_name);
+        if (type < 0) {
+            continue;
+        }
+        openPMUCounters((unsigned long long)type << PERF_PMU_TYPE_SHIFT);
+    }
+    closedir(dir);
+    return performanceCountersContext.count;
+}
+
+static void CLinuxPerformanceCountersInit(void) {
+    // A host with a single `cpu` PMU (x86 that is not hybrid) needs only plain counters.
+    if (access("/sys/bus/event_source/devices/cpu", F_OK) != 0 && openPerCorePMUCounters() > 0) {
         return;
     }
 
-    int *cpus = calloc(cpuCount, sizeof(int));
-    if (!cpus) {
-        perror("Failed to allocate memory for CPUs");
-        return;
-    }
-
-    int readCPUCount = get_cpu_identifiers(cpus, cpuCount);
-    if (cpuCount != readCPUCount) {
-        fprintf(stderr, "CLinuxPerformanceCountersInit, internal error in cpuCount %d != readCPUCount %d\n", cpuCount, readCPUCount);
-        free(cpus);
-        return;
-    }
-
-    performanceCountersContext.cpuCount = cpuCount;
-    performanceCountersContext.instructionsFDs = openPerformanceCounter(cpus, cpuCount, PERF_COUNT_HW_INSTRUCTIONS);
-    performanceCountersContext.cyclesFDs = openPerformanceCounter(cpus, cpuCount, PERF_COUNT_HW_CPU_CYCLES);
-    free(cpus);
+    openPMUCounters(0);
 }
 
-/// @brief Closes the counters and frees their file descriptor arrays.
-static void CLinuxPerformanceCountersDeinit() {
-    closePerformanceCounterFDs(performanceCountersContext.instructionsFDs, performanceCountersContext.cpuCount);
-    closePerformanceCounterFDs(performanceCountersContext.cyclesFDs, performanceCountersContext.cpuCount);
+static void CLinuxPerformanceCountersDeinit(void) {
+    for (int i = 0; i < performanceCountersContext.count; i++) {
+        const struct performance_counter_fds *pmu = &performanceCountersContext.pmus[i];
+        const int fds[] = {pmu->instructions, pmu->cycles, pmu->groupMember, pmu->groupLeader};
+        for (size_t j = 0; j < sizeof(fds) / sizeof(fds[0]); j++) {
+            if (fds[j] != -1) {
+                close(fds[j]);
+            }
+        }
+    }
+    performanceCountersContext.count = 0;
+    performanceCountersContext.supported = 0;
 }
 
-/// @brief Reports which counters were opened successfully on every CPU.
+/// @brief Reports which counters were opened successfully on every core PMU.
 /// @return Bitmask of available performance counters.
 unsigned int CLinuxPerformanceCountersSupported(void) {
-    return (performanceCountersContext.instructionsFDs ? CLinuxPerformanceCounterInstructions : 0)
-        | (performanceCountersContext.cyclesFDs ? CLinuxPerformanceCounterCycles : 0);
+    return performanceCountersContext.supported;
 }
 
-/// @brief Sends an ioctl command to the selected counters on each CPU.
+/// @brief Sends an ioctl command to the selected counters on each core PMU.
 /// @param counters Bitmask of requested counters. Unavailable counters are ignored.
 /// @param command PERF_EVENT_IOC_ENABLE, PERF_EVENT_IOC_DISABLE, or PERF_EVENT_IOC_RESET.
 static void controlPerformanceCounters(unsigned int counters, unsigned long command) {
     counters &= CLinuxPerformanceCountersSupported();
-    for (int cpu = 0; cpu < performanceCountersContext.cpuCount; cpu++) {
-        if (counters & CLinuxPerformanceCounterInstructions) {
-            ioctl(performanceCountersContext.instructionsFDs[cpu], command, 0);
-        }
-        if (counters & CLinuxPerformanceCounterCycles) {
-            ioctl(performanceCountersContext.cyclesFDs[cpu], command, 0);
+    for (int i = 0; i < performanceCountersContext.count; i++) {
+        const struct performance_counter_fds *pmu = &performanceCountersContext.pmus[i];
+        if (counters == ALL_PERFORMANCE_COUNTERS && pmu->groupLeader != -1) {
+            ioctl(pmu->groupLeader, command, PERF_IOC_FLAG_GROUP);
+        } else {
+            if (counters & CLinuxPerformanceCounterInstructions) {
+                ioctl(pmu->instructions, command, 0);
+            }
+            if (counters & CLinuxPerformanceCounterCycles) {
+                ioctl(pmu->cycles, command, 0);
+            }
         }
     }
 }
@@ -195,44 +260,65 @@ void CLinuxPerformanceCountersReset(unsigned int counters) {
     controlPerformanceCounters(counters, PERF_EVENT_IOC_RESET);
 }
 
-/// @brief Sums one performance counter across the specified CPUs.
-/// @param fds Array of file descriptors for the performance counters.
-/// @param cpuCount Number of CPUs (size of the fds array).
-/// @param value Receives the sum only if every read succeeds.
-/// @return 1 on success, or 0 if any read fails or is incomplete.
-static int readPerformanceCounter(const int *fds, int cpuCount, unsigned long long *value) {
-    unsigned long long total = 0;
-    for (int cpu = 0; cpu < cpuCount; cpu++) {
-        unsigned long long readCounter;
-        ssize_t bytesRead = read(fds[cpu], &readCounter, sizeof(readCounter));
-        if (bytesRead == 0) { // Pinned error state, should reenable the counters for this cpu
-            ioctl(fds[cpu], PERF_EVENT_IOC_ENABLE, 0);
-            ioctl(fds[cpu], PERF_EVENT_IOC_RESET, 0);
-        }
-        if (bytesRead != sizeof(readCounter)) {
-            return 0;
-        }
-        total += readCounter;
+// For each event, timeRunning is the sum of the counters' running times and timeEnabled
+// the largest enabled time. Every counter is enabled whenever a counted thread runs and,
+// unless the kernel multiplexed one out, exactly one of them is running then. So
+// between two reads, the running delta falls short of the enabled delta only if
+// events went uncounted.
+static void addPerformanceCounter(struct performanceCounter *total, struct performanceCounter counter) {
+    total->value += counter.value;
+    total->timeRunning += counter.timeRunning;
+    if (counter.timeEnabled > total->timeEnabled) {
+        total->timeEnabled = counter.timeEnabled;
     }
-    *value = total;
-    return 1;
 }
 
 /// @brief Reads the current values of the specified performance counters.
 /// @param counters Bitmask of performance counters to read.
 /// @param performanceCounters Only the fields for successfully read counters are updated.
-/// @return Bitmask of counters read successfully on every CPU.
+/// @return Bitmask of counters read successfully on every core PMU.
 unsigned int CLinuxPerformanceCountersCurrent(unsigned int counters, struct performanceCounters *performanceCounters) {
+    struct performanceCounters totals = {0};
     counters &= CLinuxPerformanceCountersSupported();
-    if ((counters & CLinuxPerformanceCounterInstructions)
-        && !readPerformanceCounter(performanceCountersContext.instructionsFDs, performanceCountersContext.cpuCount, &performanceCounters->instructions)) {
-        counters &= ~CLinuxPerformanceCounterInstructions;
+    unsigned int valid = counters;
+
+    for (int i = 0; i < performanceCountersContext.count && valid; i++) {
+        const struct performance_counter_fds *pmu = &performanceCountersContext.pmus[i];
+        if (counters == ALL_PERFORMANCE_COUNTERS && pmu->groupLeader != -1) {
+            struct performance_counter_group_read group;
+            if (read(pmu->groupLeader, &group, sizeof(group)) != (ssize_t)sizeof(group) || group.count != 2) {
+                return 0;
+            }
+            addPerformanceCounter(&totals.instructions,
+                                  (struct performanceCounter){group.instructions, group.timeEnabled, group.timeRunning});
+            addPerformanceCounter(&totals.cycles,
+                                  (struct performanceCounter){group.cycles, group.timeEnabled, group.timeRunning});
+            continue;
+        }
+
+        struct performanceCounter counter;
+        if (valid & CLinuxPerformanceCounterInstructions) {
+            if (read(pmu->instructions, &counter, sizeof(counter)) == (ssize_t)sizeof(counter)) {
+                addPerformanceCounter(&totals.instructions, counter);
+            } else {
+                valid &= ~CLinuxPerformanceCounterInstructions;
+            }
+        }
+        if (valid & CLinuxPerformanceCounterCycles) {
+            if (read(pmu->cycles, &counter, sizeof(counter)) == (ssize_t)sizeof(counter)) {
+                addPerformanceCounter(&totals.cycles, counter);
+            } else {
+                valid &= ~CLinuxPerformanceCounterCycles;
+            }
+        }
     }
-    if ((counters & CLinuxPerformanceCounterCycles)
-        && !readPerformanceCounter(performanceCountersContext.cyclesFDs, performanceCountersContext.cpuCount, &performanceCounters->cycles)) {
-        counters &= ~CLinuxPerformanceCounterCycles;
+    if (valid & CLinuxPerformanceCounterInstructions) {
+        performanceCounters->instructions = totals.instructions;
     }
-    return counters;
+    if (valid & CLinuxPerformanceCounterCycles) {
+        performanceCounters->cycles = totals.cycles;
+    }
+    return valid;
 }
 
 /// @brief Parses I/O syscall and byte counts.
