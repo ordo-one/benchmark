@@ -38,6 +38,26 @@ import PackagePlugin
         cStrings.forEach { free($0) }
     }
 
+    /// Whether a target with this name can share its build directory with the `Benchmark` library, which happens on
+    /// case-insensitive file systems.
+    func clashesWithBenchmarkLibrary(_ targetName: String) -> Bool {
+        targetName.lowercased() == "benchmark"
+    }
+
+    /// Explains a failed build that a target named like the `Benchmark` library may have caused.
+    func printLibraryNameClashHint(for package: Package) {
+        // This package's own library is the only target that can be named exactly `Benchmark`.
+        guard
+            let target = package.targets.first(where: {
+                $0.name != "Benchmark" && clashesWithBenchmarkLibrary($0.name)
+            })
+        else {
+            return
+        }
+        print("The target '\(target.name)' has the same name as the 'Benchmark' library, which can cause link errors on macOS.")
+        print("Try renaming the target.")
+    }
+
     /// Whether the plugin may print warnings. SwiftPM forwards a command plugin's stderr to its own stdout, so a
     /// warning would end up in a report or export that goes to stdout, e.g. `--format markdown > report.md`.
     func shouldEmitWarnings(outputFormat: OutputFormat, exportPath: String, pathSpecified: Bool) -> Bool {
@@ -225,6 +245,11 @@ import PackagePlugin
                 throw MyError.invalidArgument
             }
             targetName = positionalArguments.removeFirst()
+            guard clashesWithBenchmarkLibrary(targetName) == false else {
+                print("Can't create a benchmark target named '\(targetName)', the name clashes with the 'Benchmark' library.")
+                print("Please choose another name, e.g. 'MyBenchmark'.")
+                throw MyError.invalidArgument
+            }
             do {
                 let targets = try context.package.targets(named: [targetName])
                 if targets.isEmpty == false {
@@ -569,6 +594,7 @@ import PackagePlugin
         guard buildResult.succeeded else {
             print(buildResult.logText)
             print("Benchmark failed to build the BenchmarkTool in release mode.")
+            printLibraryNameClashHint(for: context.package)
             throw MyError.buildFailed
         }
 
@@ -641,6 +667,7 @@ import PackagePlugin
                 guard buildResult.succeeded else {
                     print(buildResult.logText)
                     print("Benchmark failed to run due to build error.")
+                    printLibraryNameClashHint(for: context.package)
                     throw MyError.buildFailed
                 }
 
