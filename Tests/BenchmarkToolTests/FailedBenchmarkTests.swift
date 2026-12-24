@@ -16,20 +16,14 @@ import Testing
 /// A benchmark that fails with an error must fail the check or update it is part of (#289).
 @Suite
 struct FailedBenchmarkTests {
-    @Test
-    func failedBenchmarkFailsThresholdsCheck() async {
-        await #expect(processExitsWith: .exitCode(2)) {
-            var tool = try FailedBenchmarkTests.tool(["--command", "thresholds", "--thresholds-operation", "check"])
-            tool.failBenchmark("boom", exitCode: .benchmarkJobFailed, "Target/Benchmark")
-        }
+    @Test(arguments: ["check", "update"])
+    func failedBenchmarkAbortsThresholdsOperation(_ operation: String) throws {
+        #expect(try Self.tool(["--command", "thresholds", "--thresholds-operation", operation]).abortsOnFailedBenchmark)
     }
 
-    @Test
-    func failedBenchmarkFailsThresholdsUpdate() async {
-        await #expect(processExitsWith: .exitCode(2)) {
-            var tool = try FailedBenchmarkTests.tool(["--command", "thresholds", "--thresholds-operation", "update"])
-            tool.failBenchmark("boom", exitCode: .benchmarkJobFailed, "Target/Benchmark")
-        }
+    @Test(arguments: ["compare", "check", "update"])
+    func failedBenchmarkAbortsBaselineOperation(_ operation: String) throws {
+        #expect(try Self.tool(["--command", "baseline", "--baseline-operation", operation]).abortsOnFailedBenchmark)
     }
 
     @Test
