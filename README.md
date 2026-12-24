@@ -42,7 +42,9 @@ There are just a few steps required to get started benchmarking:
 
 The steps in some detail:
 ### Step 1: Add a package dependency to Package.swift
-To add the dependency on Benchmark, add the dependency to your package:
+We recommend keeping benchmarks in a separate package, in a `Benchmarks` directory with its own `Package.swift`, so that dependencies only your benchmarks need stay out of your main package. The [documentation](https://swiftpackageindex.com/ordo-one/benchmark/documentation/benchmark/gettingstarted) shows how to set this up. You can also add benchmarks to your main package.
+
+To add the dependency on Benchmark, add the dependency to the package that contains your benchmarks:
 ```swift
 .package(url: "https://github.com/ordo-one/benchmark", .upToNextMajor(from: "1.4.0")),
 ```
@@ -68,7 +70,7 @@ swift package benchmark --target MyNewBenchmarkTarget
 ### Step 2 (optional approach): Add benchmark exectuable targets manually
 Alternatively if you don't want the plugin to modify your project directory, you can do the same steps manually:
 Create an executable target in Package.swift for each benchmark suite you want to measure.
-The source for all benchmarks must reside in a directory named `Benchmarks` in the root of your swift package.
+The source for each benchmark target must reside in its own directory, directly inside a directory named `Benchmarks` in the root of the package, such as `Benchmarks/My-Benchmark`. Targets directly in `Benchmarks` or further down, such as `Benchmarks/Group/My-Benchmark`, are not found.
 The benchmark plugin uses this directory combined with the executable target information to automatically discover and run your benchmarks.
 For each executable target, include dependencies on both `Benchmark` (supporting framework) and `BenchmarkPlugin` (boilerplate generator) from the benchmark package.
 The following example shows an benchmark suite named `My-Benchmark` with the required dependency on `Benchmark` and the source files for the benchmark that reside in the directory `Benchmarks/My-Benchmark`:
