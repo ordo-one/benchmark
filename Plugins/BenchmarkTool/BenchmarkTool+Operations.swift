@@ -89,10 +89,36 @@ extension BenchmarkTool {
         return " Expected file names like \"\(p90ThresholdsFileName(for: benchmark.benchmarkIdentifier))\"."
     }
 
+    /// Replaces spaces and the characters that Windows doesn't allow in file names with `_`.
     static func cleanupStringForShellSafety(_ string: String) -> String {
-        var cleanedString = string.replacingOccurrences(of: "/", with: "_")
-        cleanedString = cleanedString.replacingOccurrences(of: " ", with: "_")
-        return cleanedString
+        String(
+            String.UnicodeScalarView(
+                string.unicodeScalars.map { scalar in
+                    scalar.value < 0x20 || #" /\:*?"<>|"#.unicodeScalars.contains(scalar) ? "_" : scalar
+                }
+            )
+        )
+    }
+
+    /// Fails when several benchmarks would use the same thresholds file, as they would overwrite or read each other's thresholds.
+    mutating func failOnSharedThresholdsFiles(_ benchmarkIdentifiers: some Sequence<BenchmarkIdentifier>) {
+        guard let shared = Self.benchmarksSharingThresholdsFile(benchmarkIdentifiers).first else {
+            return
+        }
+        failBenchmark(
+            "The benchmarks \(shared.names.map { "'\($0)'" }.joined(separator: ", ")) use the same thresholds file "
+                + "\"\(shared.fileName)\". Rename them so that their names differ in more than special characters.",
+            exitCode: .thresholdRegression
+        )
+    }
+
+    static func benchmarksSharingThresholdsFile(
+        _ benchmarkIdentifiers: some Sequence<BenchmarkIdentifier>
+    ) -> [(fileName: String, names: [String])] {
+        Dictionary(grouping: Set(benchmarkIdentifiers), by: p90ThresholdsFileName(for:))
+            .filter { $0.value.count > 1 }
+            .map { (fileName: $0.key, names: $0.value.map(\.name).sorted()) }
+            .sorted { $0.fileName < $1.fileName }
     }
 
     struct NameAndTarget: Hashable, Comparable {
@@ -136,6 +162,7 @@ extension BenchmarkTool {
             case .update:
                 "Writing Thresholds".printAsHeader()
                 format = .metricP90AbsoluteThresholds
+                failOnSharedThresholdsFiles(benchmarkBaselines.flatMap(\.results.keys))
                 try benchmarkBaselines.forEach { baseline in
                     try exportResults(baseline: baseline)
                 }
@@ -166,6 +193,8 @@ extension BenchmarkTool {
                         return false
                     }
                 }
+
+                failOnSharedThresholdsFiles(benchmarks.map(\.benchmarkIdentifier))
 
                 var p90Thresholds: [BenchmarkIdentifier: [BenchmarkMetric: BenchmarkThreshold]] = [:]
 
@@ -325,6 +354,8 @@ extension BenchmarkTool {
                         [:]
 
                     if let benchmarkPath = checkAbsolutePath { // load statically defined thresholds for .p90
+                        failOnSharedThresholdsFiles(benchmarks.map(\.benchmarkIdentifier))
+
                         benchmarks.forEach { benchmark in
                             if let thresholds = BenchmarkTool.makeBenchmarkThresholds(
                                 path: benchmarkPath,
