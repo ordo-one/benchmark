@@ -175,6 +175,18 @@ extension BenchmarkTool {
         }
     }
 
+    /// Points out a thresholds file that an earlier version wrote under another name, as it is no longer read.
+    private func printSupersededThresholdsFile(for benchmarkIdentifier: BenchmarkIdentifier) {
+        let legacyFileName = Self.legacyP90ThresholdsFileName(for: benchmarkIdentifier)
+        guard legacyFileName != Self.p90ThresholdsFileName(for: benchmarkIdentifier),
+            case .file(let path) = outputPath(fileName: legacyFileName),
+            FileManager.default.fileExists(atPath: path.string)
+        else {
+            return
+        }
+        print("\(path) is no longer used and can be deleted, its name is not valid on Windows.")
+    }
+
     func exportResults(baseline: BenchmarkBaseline) throws {
         let baselineName = baseline.baselineName
         switch format {
@@ -302,7 +314,10 @@ extension BenchmarkTool {
                     /// only changes what `thresholds check` would have reported.
                     var storedThresholds: [BenchmarkMetric: BenchmarkThreshold]?
                     if ignoreThresholdUpdatesWithinTolerance, case .file(let path) = self.outputPath(fileName: fileName) {
-                        storedThresholds = Self.makeBenchmarkThresholds(path: path, benchmarkIdentifier: key)
+                        storedThresholds = Self.makeBenchmarkThresholds(
+                            path: path.removingLastComponent().string,
+                            benchmarkIdentifier: key
+                        )
                     }
 
                     for values in results {
@@ -336,7 +351,7 @@ extension BenchmarkTool {
                         currentThresholds = nil
                     case .file(let path):
                         currentThresholds = Self.makeBenchmarkThresholds(
-                            path: path,
+                            path: path.removingLastComponent().string,
                             benchmarkIdentifier: key
                         )
                     }
@@ -420,6 +435,7 @@ extension BenchmarkTool {
                         exportData: stringOutput,
                         fileName: fileName
                     )
+                    printSupersededThresholdsFile(for: key)
                 } else {
                     print("Failed to encode json for \(outputResults)")
                 }
