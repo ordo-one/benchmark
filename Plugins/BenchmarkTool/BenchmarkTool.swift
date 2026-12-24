@@ -473,6 +473,10 @@ struct BenchmarkTool: AsyncParsableCommand {
             try? fromChild.readEnd.close()
         }
 
+        // The child must not inherit our ends of the pipes, or it never sees EOF if we are killed.
+        _ = fcntl(toChild.writeEnd.rawValue, F_SETFD, FD_CLOEXEC)
+        _ = fcntl(fromChild.readEnd.rawValue, F_SETFD, FD_CLOEXEC)
+
         let path = FilePath(benchmarkPath)
         var args: [String] = [
             path.lastComponent!.description,
