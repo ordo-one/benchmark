@@ -191,6 +191,18 @@ struct BenchmarkTool: AsyncParsableCommand {
         path ?? "Thresholds"
     }
 
+    /// True for operations that must not go on without results from every benchmark: a check would pass
+    /// in CI, and an update would overwrite the stored values with nothing.
+    var abortsOnFailedBenchmark: Bool {
+        if let baselineOperation {
+            return [.compare, .check, .update].contains(baselineOperation)
+        }
+        if let thresholdsOperation {
+            return [.check, .update].contains(thresholdsOperation)
+        }
+        return false
+    }
+
     mutating func failBenchmark(
         _ reason: String? = nil,
         exitCode: BenchmarkShared.ExitCode = .genericFailure,
@@ -204,8 +216,7 @@ struct BenchmarkTool: AsyncParsableCommand {
         // check what failed and react accordingly
         switch exitCode {
         case .benchmarkJobFailed:
-            // We need to fail with exit code for the baseline checks such that CI fails properly
-            if let operation = baselineOperation, [.compare, .check, .update].contains(operation) {
+            if abortsOnFailedBenchmark {
                 exitBenchmark(exitCode: .thresholdRegression)
             }
             if let failedBenchmark {
@@ -230,8 +241,7 @@ struct BenchmarkTool: AsyncParsableCommand {
         print("Likely your benchmark crashed, try running the tool in the debugger, e.g.")
         print("lldb \(benchmarkExecutablePath)")
         print("Or check Console.app for a backtrace if on macOS.")
-        // We need to fail with exit code for the baseline checks such that CI fails properly
-        if let operation = baselineOperation, [.compare, .check, .update].contains(operation) {
+        if abortsOnFailedBenchmark {
             exitBenchmark(exitCode: .thresholdRegression)
         }
     }
