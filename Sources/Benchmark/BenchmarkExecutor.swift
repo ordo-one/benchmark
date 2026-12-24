@@ -123,15 +123,15 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
 
             if operatingSystemsStatsProducerNeeded(metric), operatingSystemStatsProducer.metricSupported(metric) {
                 operatingSystemMetricsRequested.insert(metric)
-                operatingSystemStatsRequested = true
+                if performanceCountersNeeded(metric) {
+                    performanceCountersRequested = true
+                } else {
+                    operatingSystemStatsRequested = true
+                }
             }
 
             if arcStatsProducerNeeded(metric) {
                 arcStatsRequested = true
-            }
-
-            if performanceCountersNeeded(metric) {
-                performanceCountersRequested = true
             }
         }
 
@@ -161,23 +161,28 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
             operatingSystemStatsOverhead.readBytesPhysical = statsTwo.readBytesPhysical - statsOne.readBytesPhysical
         }
 
-        var timingOverheadInInstructions: UInt64 = 0
+        let instructionsRequested = operatingSystemMetricsRequested.contains(.instructions)
+        let cyclesRequested = operatingSystemMetricsRequested.contains(.cycles)
+        var timingOverheadInInstructions: UInt64?
+        var timingOverheadInCycles: UInt64?
         if performanceCountersRequested {
-            let numberOfMeasurements: UInt64 = 5
-            var validMeasurements: UInt64 = 0
+            let warmupMeasurements = 3
+            let numberOfMeasurements = 256
             operatingSystemStatsProducer.enablePerformanceCounters()
-            for _ in 0..<numberOfMeasurements {
+            for measurement in 0..<(warmupMeasurements + numberOfMeasurements) {
                 blackHole(BenchmarkClock.now)
                 let statsOne = operatingSystemStatsProducer.makePerformanceCounters()
                 blackHole(BenchmarkClock.now) // must be as close to last in closure as possible
                 let statsTwo = operatingSystemStatsProducer.makePerformanceCounters()
-                if let instructions = PerformanceCounters.instructions(from: statsOne, to: statsTwo) {
-                    timingOverheadInInstructions += instructions
-                    validMeasurements += 1
+                guard measurement >= warmupMeasurements else {
+                    continue
                 }
-            }
-            if validMeasurements > 0 {
-                timingOverheadInInstructions /= validMeasurements
+                if instructionsRequested, let instructions = statsOne.instructions.delta(to: statsTwo.instructions) {
+                    timingOverheadInInstructions = min(timingOverheadInInstructions ?? .max, instructions)
+                }
+                if cyclesRequested, let cycles = statsOne.cycles.delta(to: statsTwo.cycles) {
+                    timingOverheadInCycles = min(timingOverheadInCycles ?? .max, cycles)
+                }
             }
             operatingSystemStatsProducer.disablePerformanceCounters()
         }
@@ -424,20 +429,21 @@ struct BenchmarkExecutor { // swiftlint:disable:this type_body_length
                     statistics[BenchmarkMetric.writeBytesPhysical.index].add(Int(delta))
                 }
 
-                // A sample whose instructions were not all counted is left out rather than recorded short.
-                if performanceCountersRequested,
-                    var instructions = PerformanceCounters.instructions(
-                        from: startPerformanceCounters,
-                        to: stopPerformanceCounters
+                if instructionsRequested,
+                    let instructions = startPerformanceCounters.instructions.delta(
+                        to: stopPerformanceCounters.instructions,
+                        overhead: timingOverheadInInstructions ?? 0
                     )
                 {
-                    // remove overhead of startTime = BenchmarkClock.now, later we should measure dummy void benchmark
-                    if instructions > timingOverheadInInstructions {
-                        instructions -= timingOverheadInInstructions
-                    }
-                    if instructions > 0 {
-                        statistics[BenchmarkMetric.instructions.index].add(Int(clamping: instructions))
-                    }
+                    statistics[BenchmarkMetric.instructions.index].add(Int(clamping: instructions))
+                }
+                if cyclesRequested,
+                    let cycles = startPerformanceCounters.cycles.delta(
+                        to: stopPerformanceCounters.cycles,
+                        overhead: timingOverheadInCycles ?? 0
+                    )
+                {
+                    statistics[BenchmarkMetric.cycles.index].add(Int(clamping: cycles))
                 }
             }
         }

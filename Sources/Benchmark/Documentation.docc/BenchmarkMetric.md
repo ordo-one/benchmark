@@ -36,6 +36,7 @@
 - ``BenchmarkMetric/memoryLeaked``
 - ``BenchmarkMetric/allocatedResidentMemory``
 - ``BenchmarkMetric/instructions``
+- ``BenchmarkMetric/cycles``
 
 ### Memory Metrics
 

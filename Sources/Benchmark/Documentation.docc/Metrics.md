@@ -38,6 +38,7 @@ Currently supported metrics are:
 - term `readBytesPhysical`: The number of bytes physically read from a block device (i.e. disk) -- Linux only
 - term `writeBytesPhysical`: The number of bytes physicall written to a block device (i.e. disk) -- Linux only
 - term `instructions`: The number of instructions executed -- on Linux using perf_events, for macOS using rusage()
+- term `cycles`: The number of CPU cycles elapsed. macOS uses `proc_pid_rusage` (`ri_cycles`), and Linux counts user-space cycles through perf when the hardware event is available.
 - term `retainCount`: The number of retain calls (ARC)
 - term `releaseCount`: The number of release calls (ARC)
 - term `retainReleaseDelta`: abs(retainCount - releaseCount) - if this is non-zero, it would typically mean the benchmark has a retain cycle (use Memory Graph Debugger to troubleshoot)

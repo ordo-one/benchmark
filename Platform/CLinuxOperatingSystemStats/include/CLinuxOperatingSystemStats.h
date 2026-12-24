@@ -38,16 +38,24 @@ struct cpuTimeStats {
 
 void CLinuxCPUTimeStats(struct cpuTimeStats *cpuTimeStats);
 
-struct performanceCounters {
-    unsigned long long instructions;
+struct performanceCounter {
+    unsigned long long value;
     unsigned long long timeEnabled; // ns the counters were enabled (largest of them)
     unsigned long long timeRunning; // ns the counters were counting (sum of them)
-    int valid;                      // 0 if counters are unavailable or a read failed
+};
+
+struct performanceCounters {
+    struct performanceCounter instructions;
+    struct performanceCounter cycles;
 } performanceCounters;
 
-void CLinuxPerformanceCountersCurrent(struct performanceCounters *performanceCounters); // return current counters
-void CLinuxPerformanceCountersEnable(void);
-void CLinuxPerformanceCountersDisable(void);
-void CLinuxPerformanceCountersReset(void);
+#define CLinuxPerformanceCounterInstructions 1
+#define CLinuxPerformanceCounterCycles 2
+
+unsigned int CLinuxPerformanceCountersSupported(void);
+unsigned int CLinuxPerformanceCountersCurrent(unsigned int counters, struct performanceCounters *performanceCounters);
+void CLinuxPerformanceCountersEnable(unsigned int counters);
+void CLinuxPerformanceCountersDisable(unsigned int counters);
+void CLinuxPerformanceCountersReset(unsigned int counters);
 
 #endif /* CLinuxOperatingSystemStats_h */

@@ -79,6 +79,7 @@ final class OperatingSystemAndMallocTests: XCTestCase {
         blackHole(operatingSystemStatsProducer.metricSupported(.writeBytesLogical))
         blackHole(operatingSystemStatsProducer.metricSupported(.writeBytesPhysical))
         blackHole(operatingSystemStatsProducer.metricSupported(.instructions))
+        blackHole(operatingSystemStatsProducer.metricSupported(.cycles))
         blackHole(operatingSystemStatsProducer.metricSupported(.throughput))
     }
 
