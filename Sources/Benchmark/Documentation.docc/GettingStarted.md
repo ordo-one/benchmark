@@ -88,9 +88,81 @@ Alternatively:
 echo /usr/local/lib > /etc/ld.so.conf.d/local_lib.conf && ldconfig
 ```
 
+### Choosing where to put your benchmarks
+
+We recommend keeping benchmarks in a package of their own, in a `Benchmarks` directory with a separate `Package.swift`. Benchmark and any other dependencies that only your benchmarks need then stay out of your main package, and out of the packages that depend on it.
+
+```
+MyPackage
+├── Package.swift
+├── Sources
+│   └── MyLibrary
+└── Benchmarks
+    ├── Package.swift
+    └── Benchmarks
+        └── MyBenchmark
+            └── MyBenchmark.swift
+```
+
+The benchmark package depends on both your main package and Benchmark:
+
+```swift
+// swift-tools-version: 6.0
+
+import PackageDescription
+
+let package = Package(
+    name: "Benchmarks",
+    platforms: [.macOS(.v15)],
+    dependencies: [
+        .package(path: "../"),
+        .package(url: "https://github.com/ordo-one/benchmark", .upToNextMajor(from: "1.0.0")),
+    ],
+    targets: [
+        .executableTarget(
+            name: "MyBenchmark",
+            dependencies: [
+                .product(name: "Benchmark", package: "benchmark"),
+                .product(name: "MyLibrary", package: "MyPackage"),
+            ],
+            path: "Benchmarks/MyBenchmark",
+            plugins: [
+                .plugin(name: "BenchmarkPlugin", package: "benchmark")
+            ]
+        )
+    ]
+)
+```
+
+Your main package must declare `MyLibrary` as a library product, and `MyPackage` is the name of the directory that contains it. Run the commands in this documentation from the `Benchmarks` directory, or pass `--package-path` to run them from the root of your main package:
+
+```bash
+swift package --package-path Benchmarks benchmark
+```
+
+You can also add the benchmark targets to your main `Package.swift`. This is simpler to set up, but makes Benchmark a dependency of your main package.
+
+```
+MyPackage
+├── Package.swift
+├── Sources
+│   └── MyLibrary
+└── Benchmarks
+    └── MyBenchmark
+        └── MyBenchmark.swift
+```
+
+With either structure, each benchmark target needs a directory of its own *directly* inside a directory named `Benchmarks`. The plugin skips other targets without a message, so if a benchmark is missing from `swift package benchmark list`, check the `path` of its target:
+
+| Target path | Found |
+| --- | --- |
+| `Benchmarks/MyBenchmark` | Yes |
+| `Benchmarks` | No |
+| `Benchmarks/Group/MyBenchmark` | No |
+
 ### Adding dependencies
 
-To add the dependency on Benchmark, add a dependency to your package:
+To add the dependency on Benchmark, add a dependency to the package that contains your benchmarks:
 
 ```swift
 .package(url: "https://github.com/ordo-one/benchmark", .upToNextMajor(from: "1.0.0")),
@@ -120,7 +192,7 @@ Optionally if you don't want the plugin to modify your project for you, you can 
 
 First create an executable target in `Package.swift` for each benchmark suite you want to measure.
 
-The source for all benchmarks *must reside in a directory named `Benchmarks`* in the root of your swift package.
+The source for each benchmark target *must reside in its own directory, directly inside a directory named `Benchmarks`*, in the root of the package that contains your benchmarks. See <doc:GettingStarted#Choosing-where-to-put-your-benchmarks> for examples.
 
 The benchmark plugin uses this directory combined with the executable target information to automatically discover and run your benchmarks.
 
