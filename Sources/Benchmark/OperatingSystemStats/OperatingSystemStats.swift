@@ -57,9 +57,9 @@ struct PerformanceCounters {
 
         /// The events counted between this reading and `other`, or nil when they were not all counted:
         /// a read failed, the kernel multiplexed the counter out for part of the interval, or the count
-        /// went backwards.
+        /// did not advance.
         func delta(to other: Self, overhead: UInt64 = 0) -> UInt64? {
-            guard let start = value, let stop = other.value, stop >= start,
+            guard let start = value, let stop = other.value, stop > start,
                 other.timeEnabled >= timeEnabled, other.timeRunning >= timeRunning
             else {
                 return nil
@@ -73,7 +73,7 @@ struct PerformanceCounters {
                 return nil
             }
             let delta = stop - start
-            return delta > overhead ? delta - overhead : delta
+            return delta > overhead ? delta - overhead : 0
         }
     }
 }

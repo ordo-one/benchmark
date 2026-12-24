@@ -32,8 +32,10 @@ struct PerformanceCountersTests {
     }
 
     @Test
-    func countGoingBackwardsIsDroppedInsteadOfTrapping() {
+    func nonAdvancingCountIsDropped() {
         #expect(counter(5_000).delta(to: counter(1_000)) == nil)
+        #expect(counter(100).delta(to: counter(100), overhead: 10) == nil)
+        #expect(counter(0).delta(to: counter(0)) == nil)
     }
 
     @Test
@@ -75,12 +77,12 @@ struct PerformanceCountersTests {
     }
 
     @Test
-    func overheadIsSubtractedOnlyFromLargerCounts() {
+    func overheadCorrectionClampsAtZero() {
         let start = counter(100)
         #expect(start.delta(to: counter(160), overhead: 10) == 50)
-        #expect(start.delta(to: counter(110), overhead: 10) == 10)
-        #expect(start.delta(to: counter(105), overhead: 10) == 5)
-        #expect(start.delta(to: counter(100), overhead: 10) == 0)
+        #expect(start.delta(to: counter(111), overhead: 10) == 1)
+        #expect(start.delta(to: counter(110), overhead: 10) == 0)
+        #expect(start.delta(to: counter(105), overhead: 10) == 0)
     }
 
     @Test
