@@ -62,6 +62,7 @@ import PackagePlugin
         let outputFormats = argumentExtractor.extractOption(named: "format")
         let pathSpecified = argumentExtractor.extractOption(named: "path") // export path
         var quietRunning = argumentExtractor.extractFlag(named: "quiet")
+        let verbose = argumentExtractor.extractFlag(named: "verbose")
         let noProgress = argumentExtractor.extractFlag(named: "no-progress")
         let checkAbsoluteThresholdsPath = argumentExtractor.extractOption(named: "check-absolute-path")
         let skipLoadingBenchmarks = argumentExtractor.extractFlag(named: "skip-loading-benchmark-targets")
@@ -373,6 +374,7 @@ import PackagePlugin
 
         var totalRunCount = 1
         var skipLoadingBenchmarksFlagIsValid = skipLoadingBenchmarks == 0
+        var verboseFlagIsValid = verbose == 0
         if commandToPerform == .thresholds {
             guard positionalArguments.count > 0,
                 let thresholdsOperation = ThresholdsOperation(rawValue: positionalArguments.removeFirst())
@@ -436,6 +438,10 @@ import PackagePlugin
                 }
             case .check:
                 skipLoadingBenchmarksFlagIsValid = true
+                verboseFlagIsValid = true
+                if verbose > 0 {
+                    args.append("--verbose")
+                }
                 shouldBuildTargets = skipLoadingBenchmarks == 0
                 let validRange = 0...1
                 guard validRange.contains(positionalArguments.count) else {
@@ -461,6 +467,11 @@ import PackagePlugin
             print("")
             print("Please visit https://github.com/ordo-one/package-benchmark for more in-depth documentation")
             print("")
+            throw MyError.invalidArgument
+        }
+
+        if !verboseFlagIsValid {
+            print("Flag --verbose is only valid for 'thresholds check' operations.")
             throw MyError.invalidArgument
         }
 
