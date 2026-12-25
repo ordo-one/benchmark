@@ -236,11 +236,16 @@ struct BenchmarkTool: AsyncParsableCommand {
         }
     }
 
-    func shouldIncludeBenchmark(_ name: String) throws -> Bool {
-        if try skip.contains(where: { try name.wholeMatch(of: Regex($0)) != nil }) {
+    /// A filter can match the name with or without the tags, so it can select all variants of a benchmark or just one.
+    func shouldIncludeBenchmark(_ benchmark: Benchmark) throws -> Bool {
+        func matches(_ pattern: String) throws -> Bool {
+            let regex = try Regex(pattern)
+            return try regex.wholeMatch(in: benchmark.baseName) != nil || regex.wholeMatch(in: benchmark.name) != nil
+        }
+        if try skip.contains(where: matches) {
             return false
         }
-        return try filter.isEmpty || filter.contains(where: { try name.wholeMatch(of: Regex($0)) != nil })
+        return try filter.isEmpty || filter.contains(where: matches)
     }
 
     mutating func readBaselines() throws {
@@ -403,7 +408,7 @@ struct BenchmarkTool: AsyncParsableCommand {
 
         // run each benchmark for the target as a separate process
         try benchmarks.forEach { benchmark in
-            if try shouldIncludeBenchmark(benchmark.baseName) {
+            if try shouldIncludeBenchmark(benchmark) {
                 let results = try runChild(
                     benchmarkPath: benchmark.executablePath!,
                     benchmarkCommand: command,
