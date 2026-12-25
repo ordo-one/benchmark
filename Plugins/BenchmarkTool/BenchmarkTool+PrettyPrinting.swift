@@ -625,7 +625,7 @@ extension BenchmarkTool {
                         tolerance = Statistics.roundToDecimalPlaces(tol, 2).description
                     case .range(let min, let max):
                         comparisonValue = "\(min) ... \(max)"
-                        let diff = baseValue >= max ? baseValue - max : baseValue - min
+                        let diff = baseValue - Swift.min(Swift.max(baseValue, min), max)
                         difference = "\(diff)"
                         tolerance = nil
                     }

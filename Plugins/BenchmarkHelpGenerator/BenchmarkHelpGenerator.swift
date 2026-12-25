@@ -135,6 +135,13 @@ struct Benchmark: AsyncParsableCommand {
     @Flag(
         name: .long,
         help:
+            "Specifies that thresholds check command should also print the comparisons that passed, after the ones that failed."
+    )
+    var verbose = false
+
+    @Flag(
+        name: .long,
+        help:
             "Specifies that some of the text output should be scaled using the scalingFactor (denoted by '*' in output)"
     )
     var scale: Int
