@@ -72,7 +72,7 @@ Each option can be used more than once; a name then has to match only one of the
 swift package benchmark --filter "Encode.*" --filter "Decode.*" --skip ".*JSON.*"
 ```
 
-If a benchmark has parameters, use for example `--filter "Sized.*"` to select `Sized (size: 1)` and `Sized (size: 2)`. It isn't possible to run only one of them.
+If a benchmark has tags, the name matches with or without them. For example, `--filter Sized` selects both `Sized (size: 1)` and `Sized (size: 2)`, and `--filter "Sized \(size: 1\)"` selects only the first one. With `--skip-loading-benchmark-targets`, only the name with the tags matches, so use `--filter "Sized.*"` to select both.
 
 `list` always lists all benchmarks of the selected targets, regardless of `--filter` and `--skip`.
 
