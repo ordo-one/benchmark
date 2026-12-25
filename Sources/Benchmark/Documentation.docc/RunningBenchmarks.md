@@ -53,6 +53,29 @@ swift package benchmark <command verb> [<options>]
 - term `--allocation-stack-depth <depth>`: The maximum number of frames captured per allocation stack trace, default is 64.
 - term `--allocation-stack-limit <limit>`: The maximum number of allocation stacks printed per benchmark, `0` for all, default is 20.
 
+### Filtering with regular expressions
+
+`--filter` and `--skip` match the names of benchmarks, and `--target` and `--skip-target` match the names of benchmark targets. All four take a [Swift regular expression](https://developer.apple.com/documentation/swift/regex) that must match the **whole** name, so use `.*` to match a part of it. Put the expression in quotes to keep the shell from expanding it.
+
+| Option | Selects |
+|---|---|
+| `--filter Encode` | Only the benchmark named `Encode` |
+| `--filter "Encode.*"` | Names that start with `Encode`, such as `Encode` and `Encode JSON` |
+| `--filter ".*JSON.*"` | Names that contain `JSON`, such as `Encode JSON` and `Decode JSON` |
+| `--filter "(?i)encode.*"` | Names that start with `encode` in any capitalization |
+| `--filter "JSON \(large\)"` | The benchmark named `JSON (large)`; special characters such as `(`, `)` and `.` need a backslash |
+| `--target ".*Time"` | Benchmark targets with a name that ends with `Time` |
+
+Each option can be used more than once; a name then has to match only one of the expressions. `--skip` and `--skip-target` take precedence over `--filter` and `--target`:
+
+```
+swift package benchmark --filter "Encode.*" --filter "Decode.*" --skip ".*JSON.*"
+```
+
+If a benchmark has tags, the name matches with or without them. For example, `--filter Sized` selects both `Sized (size: 1)` and `Sized (size: 2)`, and `--filter "Sized \(size: 1\)"` selects only the first one. With `--skip-loading-benchmark-targets`, only the name with the tags matches, so use `--filter "Sized.*"` to select both.
+
+`list` always lists all benchmarks of the selected targets, regardless of `--filter` and `--skip`.
+
 ## Usage
 
 `swift package benchmark help` provides usage notes
@@ -231,7 +254,7 @@ swift package benchmark --grouping metric
 
 ### Run targets / benchmarks with regex matching
 ```
-swift package benchmark --target ".*Time" --filter ".*k\." --skip ".*UTC.*" --skip-target ".*Time"
+swift package benchmark --target ".*Time" --filter ".*Clock.*" --skip ".*UTC.*"
 ```
 
 ### List available benchmark targets:
