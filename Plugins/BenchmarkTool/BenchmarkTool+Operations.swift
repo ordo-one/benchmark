@@ -123,7 +123,7 @@ extension BenchmarkTool {
 
                 var p90Thresholds: [BenchmarkIdentifier: [BenchmarkMetric: BenchmarkThreshold]] = [:]
                 try benchmarks.forEach { benchmark in
-                    if try shouldIncludeBenchmark(benchmark.baseName) {
+                    if try shouldIncludeBenchmark(benchmark) {
                         if let thresholds = BenchmarkTool.makeBenchmarkThresholds(
                             path: thresholdsPath,
                             benchmarkIdentifier: benchmark.benchmarkIdentifier
@@ -161,7 +161,7 @@ extension BenchmarkTool {
 
                 benchmarks = benchmarks.filter {
                     do {
-                        return try shouldIncludeBenchmark($0.name)
+                        return try shouldIncludeBenchmark($0)
                     } catch {
                         return false
                     }
@@ -315,7 +315,7 @@ extension BenchmarkTool {
 
                     benchmarks = benchmarks.filter {
                         do {
-                            return try shouldIncludeBenchmark($0.name)
+                            return try shouldIncludeBenchmark($0)
                         } catch {
                             return false
                         }
