@@ -745,6 +745,12 @@ import PackagePlugin
 
                         if status == 0 {
                             if waitpid(pid, &status, 0) != -1 {
+                                // The exit code is 0 when a signal terminated the process, which must not count as success.
+                                let signal = status & 0x7F
+                                guard signal == 0 else {
+                                    print("\(benchmarkToolName) was terminated by signal \(signal) (\(String(cString: strsignal(signal)))).")
+                                    throw MyError.benchmarkCrashed
+                                }
                                 // Ok, this sucks, but there is no way to get a C support target for plugins and
                                 // the way the status is extracted portably is with macros - so we just need to
                                 // reimplement the logic here in Swift according to the waitpid man page to
