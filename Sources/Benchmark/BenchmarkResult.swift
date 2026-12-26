@@ -513,10 +513,13 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
 
         public var regressions: [ThresholdDeviation] = []
         public var improvements: [ThresholdDeviation] = []
+        /// The comparisons that passed.
+        public var withinTolerance: [ThresholdDeviation] = []
 
         public mutating func append(_ otherDeviations: Self) {
             improvements.append(contentsOf: otherDeviations.improvements)
             regressions.append(contentsOf: otherDeviations.regressions)
+            withinTolerance.append(contentsOf: otherDeviations.withinTolerance)
         }
     }
 
@@ -552,9 +555,7 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
             let absoluteDifference = lhs - rhs
             let relativeDifference = (rhs != 0 ? (Double(absoluteDifference) / Double(rhs) * 100) : 0.0)
 
-            if let threshold = thresholdsFromCode.relative[percentile],
-                !(-threshold...threshold).contains(relativeDifference)
-            {
+            if let threshold = thresholdsFromCode.relative[percentile] {
                 let deviation = ThresholdDeviation(
                     name: name,
                     target: target,
@@ -568,13 +569,13 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
                     ),
                     units: Statistics.Units(timeUnits)
                 )
-                let keyPath = keyPathForAppending(exceedsThreshold: relativeDifference > threshold)
+                let keyPath =
+                    (-threshold...threshold).contains(relativeDifference)
+                    ? \.withinTolerance : keyPathForAppending(exceedsThreshold: relativeDifference > threshold)
                 thresholdResults[keyPath: keyPath].append(deviation)
             }
 
-            if let threshold = thresholdsFromCode.absolute[percentile],
-                !(-threshold...threshold).contains(absoluteDifference)
-            {
+            if let threshold = thresholdsFromCode.absolute[percentile] {
                 let deviation = ThresholdDeviation(
                     name: name,
                     target: target,
@@ -588,7 +589,9 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
                     ),
                     units: Statistics.Units(timeUnits)
                 )
-                let keyPath = keyPathForAppending(exceedsThreshold: absoluteDifference > threshold)
+                let keyPath =
+                    (-threshold...threshold).contains(absoluteDifference)
+                    ? \.withinTolerance : keyPathForAppending(exceedsThreshold: absoluteDifference > threshold)
                 thresholdResults[keyPath: keyPath].append(deviation)
             }
 
@@ -607,30 +610,30 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
 
             if let relative = rhs.relative {
                 let relativeComparison = relative.contains(lhs)
-                if !relativeComparison.contains {
-                    let relativeDifference = relativeComparison.deviation
-                    let deviation = ThresholdDeviation(
-                        name: name,
-                        target: target,
-                        metric: metric,
-                        percentile: percentile,
-                        baseValue: normalize(lhs),
-                        deviation: .relative(
-                            comparedTo: normalize(relative.base),
-                            differencePercentage: Statistics.roundToDecimalPlaces(relativeDifference, 2),
-                            tolerancePercentage: Statistics.roundToDecimalPlaces(
-                                relative.tolerancePercentage,
-                                2
-                            )
-                        ),
-                        units: Statistics.Units(timeUnits)
-                    )
-                    let keyPath = keyPathForAppending(exceedsThreshold: relativeDifference.sign == .plus)
-                    thresholdResults[keyPath: keyPath].append(deviation)
-                }
+                let relativeDifference = relativeComparison.deviation
+                let deviation = ThresholdDeviation(
+                    name: name,
+                    target: target,
+                    metric: metric,
+                    percentile: percentile,
+                    baseValue: normalize(lhs),
+                    deviation: .relative(
+                        comparedTo: normalize(relative.base),
+                        differencePercentage: Statistics.roundToDecimalPlaces(relativeDifference, 2),
+                        tolerancePercentage: Statistics.roundToDecimalPlaces(
+                            relative.tolerancePercentage,
+                            2
+                        )
+                    ),
+                    units: Statistics.Units(timeUnits)
+                )
+                let keyPath =
+                    relativeComparison.contains
+                    ? \.withinTolerance : keyPathForAppending(exceedsThreshold: relativeDifference.sign == .plus)
+                thresholdResults[keyPath: keyPath].append(deviation)
             }
 
-            if let range = rhs.range, !range.contains(lhs) {
+            if let range = rhs.range {
                 let deviation = ThresholdDeviation(
                     name: name,
                     target: target,
@@ -643,7 +646,8 @@ public struct BenchmarkResult: Codable, Comparable, Equatable, Sendable {
                     ),
                     units: Statistics.Units(timeUnits)
                 )
-                let keyPath = keyPathForAppending(exceedsThreshold: lhs > range.max)
+                let keyPath =
+                    range.contains(lhs) ? \.withinTolerance : keyPathForAppending(exceedsThreshold: lhs > range.max)
                 thresholdResults[keyPath: keyPath].append(deviation)
             }
         }

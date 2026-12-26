@@ -39,6 +39,10 @@ To run all benchmarks and compare them against previously saved static threshold
 ```bash
 swift package benchmark thresholds check
 ```
+Only the results that deviate from their thresholds are printed. Add `--verbose` to also print the comparisons that passed:
+```bash
+swift package benchmark thresholds check --verbose
+```
 
 #### 3. Storing Static Thresholds
 ```bash

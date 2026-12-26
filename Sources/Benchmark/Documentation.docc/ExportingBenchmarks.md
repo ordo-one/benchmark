@@ -37,6 +37,7 @@ For more information on using this output within continuous integration, see the
 - term `histogramEncoded`:  Each benchmark and metric combination is written to a file with the file name extension `json`, containing the serialized [Histogram](https://github.com/ordo-one/package-histogram)) in JSON format (Codable).
 - term `histogramSamples`: All samples for each benchmark and metric combination is written to a file with the file name extension `tsv`.
 - term `histogramPercentiles`: Each percentiles values between (0-99, 99.9, 99.99, ... 99.99999, 100) inluding a header line for processing by external tools (e.g. Youplot) `tsv`.
+- term `histogramPercentilesCSV`: The same percentiles as `histogramPercentiles`, separated by commas instead of tabs, for tools that only read CSV. Each benchmark and metric combination is written to a file with the file name extension `csv`.
 - term `influx`: A single file is generated with the file name extension `csv` with the values encoded as metrics using the [Influx Line Protocol](https://docs.influxdata.com/influxdb/v1.8/write_protocols/line_protocol_reference/).
 - term `jmh`: A single file is generated with the file name extension `jmh` encoded in the [java microbenchmark harness](https://openjdk.org/projects/code-tools/jmh/) format. You can quickly compare the contained metrics by dropping the file into the [JMH visualizer](https://jmh.morethan.io) using a browser.
 
