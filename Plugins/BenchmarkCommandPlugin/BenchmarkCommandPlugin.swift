@@ -38,6 +38,26 @@ import PackagePlugin
         cStrings.forEach { free($0) }
     }
 
+    /// Whether a target with this name can share its build directory with the `Benchmark` library, which happens on
+    /// case-insensitive file systems.
+    func clashesWithBenchmarkLibrary(_ targetName: String) -> Bool {
+        targetName.lowercased() == "benchmark"
+    }
+
+    /// Explains a failed build that a target named like the `Benchmark` library may have caused.
+    func printLibraryNameClashHint(for package: Package) {
+        // This package's own library is the only target that can be named exactly `Benchmark`.
+        guard
+            let target = package.targets.first(where: {
+                $0.name != "Benchmark" && clashesWithBenchmarkLibrary($0.name)
+            })
+        else {
+            return
+        }
+        print("The target '\(target.name)' has the same name as the 'Benchmark' library, which can cause link errors on macOS.")
+        print("Try renaming the target.")
+    }
+
     /// Whether the plugin may print warnings. SwiftPM forwards a command plugin's stderr to its own stdout, so a
     /// warning would end up in a report or export that goes to stdout, e.g. `--format markdown > report.md`.
     func shouldEmitWarnings(outputFormat: OutputFormat, exportPath: String, pathSpecified: Bool) -> Bool {
@@ -62,6 +82,7 @@ import PackagePlugin
         let outputFormats = argumentExtractor.extractOption(named: "format")
         let pathSpecified = argumentExtractor.extractOption(named: "path") // export path
         var quietRunning = argumentExtractor.extractFlag(named: "quiet")
+        let verbose = argumentExtractor.extractFlag(named: "verbose")
         let noProgress = argumentExtractor.extractFlag(named: "no-progress")
         let checkAbsoluteThresholdsPath = argumentExtractor.extractOption(named: "check-absolute-path")
         let skipLoadingBenchmarks = argumentExtractor.extractFlag(named: "skip-loading-benchmark-targets")
@@ -225,6 +246,11 @@ import PackagePlugin
                 throw MyError.invalidArgument
             }
             targetName = positionalArguments.removeFirst()
+            guard clashesWithBenchmarkLibrary(targetName) == false else {
+                print("Can't create a benchmark target named '\(targetName)', the name clashes with the 'Benchmark' library.")
+                print("Please choose another name, e.g. 'MyBenchmark'.")
+                throw MyError.invalidArgument
+            }
             do {
                 let targets = try context.package.targets(named: [targetName])
                 if targets.isEmpty == false {
@@ -373,6 +399,7 @@ import PackagePlugin
 
         var totalRunCount = 1
         var skipLoadingBenchmarksFlagIsValid = skipLoadingBenchmarks == 0
+        var verboseFlagIsValid = verbose == 0
         if commandToPerform == .thresholds {
             guard positionalArguments.count > 0,
                 let thresholdsOperation = ThresholdsOperation(rawValue: positionalArguments.removeFirst())
@@ -436,6 +463,10 @@ import PackagePlugin
                 }
             case .check:
                 skipLoadingBenchmarksFlagIsValid = true
+                verboseFlagIsValid = true
+                if verbose > 0 {
+                    args.append("--verbose")
+                }
                 shouldBuildTargets = skipLoadingBenchmarks == 0
                 let validRange = 0...1
                 guard validRange.contains(positionalArguments.count) else {
@@ -461,6 +492,11 @@ import PackagePlugin
             print("")
             print("Please visit https://github.com/ordo-one/package-benchmark for more in-depth documentation")
             print("")
+            throw MyError.invalidArgument
+        }
+
+        if !verboseFlagIsValid {
+            print("Flag --verbose is only valid for 'thresholds check' operations.")
             throw MyError.invalidArgument
         }
 
@@ -569,6 +605,7 @@ import PackagePlugin
         guard buildResult.succeeded else {
             print(buildResult.logText)
             print("Benchmark failed to build the BenchmarkTool in release mode.")
+            printLibraryNameClashHint(for: context.package)
             throw MyError.buildFailed
         }
 
@@ -641,6 +678,7 @@ import PackagePlugin
                 guard buildResult.succeeded else {
                     print(buildResult.logText)
                     print("Benchmark failed to run due to build error.")
+                    printLibraryNameClashHint(for: context.package)
                     throw MyError.buildFailed
                 }
 
@@ -745,6 +783,12 @@ import PackagePlugin
 
                         if status == 0 {
                             if waitpid(pid, &status, 0) != -1 {
+                                // The exit code is 0 when a signal terminated the process, which must not count as success.
+                                let signal = status & 0x7F
+                                guard signal == 0 else {
+                                    print("\(benchmarkToolName) was terminated by signal \(signal) (\(String(cString: strsignal(signal)))).")
+                                    throw MyError.benchmarkCrashed
+                                }
                                 // Ok, this sucks, but there is no way to get a C support target for plugins and
                                 // the way the status is extracted portably is with macros - so we just need to
                                 // reimplement the logic here in Swift according to the waitpid man page to

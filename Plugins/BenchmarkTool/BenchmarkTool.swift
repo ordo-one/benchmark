@@ -109,6 +109,9 @@ struct BenchmarkTool: AsyncParsableCommand {
     @Flag(name: .long, help: "True if we should suppress output")
     var quiet: Bool = false
 
+    @Flag(name: .long, help: "True if thresholds check should also print the comparisons that passed")
+    var verbose: Bool = false
+
     @Flag(name: .long, help: "True if we should suppress progress in benchmark run")
     var noProgress: Bool = false
 
@@ -191,6 +194,18 @@ struct BenchmarkTool: AsyncParsableCommand {
         path ?? "Thresholds"
     }
 
+    /// True for operations that must not go on without results from every benchmark: a check would pass
+    /// in CI, and an update would overwrite the stored values with nothing.
+    var abortsOnFailedBenchmark: Bool {
+        if let baselineOperation {
+            return [.compare, .check, .update].contains(baselineOperation)
+        }
+        if let thresholdsOperation {
+            return [.check, .update].contains(thresholdsOperation)
+        }
+        return false
+    }
+
     mutating func failBenchmark(
         _ reason: String? = nil,
         exitCode: BenchmarkShared.ExitCode = .genericFailure,
@@ -204,8 +219,7 @@ struct BenchmarkTool: AsyncParsableCommand {
         // check what failed and react accordingly
         switch exitCode {
         case .benchmarkJobFailed:
-            // We need to fail with exit code for the baseline checks such that CI fails properly
-            if let operation = baselineOperation, [.compare, .check, .update].contains(operation) {
+            if abortsOnFailedBenchmark {
                 exitBenchmark(exitCode: .thresholdRegression)
             }
             if let failedBenchmark {
@@ -230,17 +244,21 @@ struct BenchmarkTool: AsyncParsableCommand {
         print("Likely your benchmark crashed, try running the tool in the debugger, e.g.")
         print("lldb \(benchmarkExecutablePath)")
         print("Or check Console.app for a backtrace if on macOS.")
-        // We need to fail with exit code for the baseline checks such that CI fails properly
-        if let operation = baselineOperation, [.compare, .check, .update].contains(operation) {
+        if abortsOnFailedBenchmark {
             exitBenchmark(exitCode: .thresholdRegression)
         }
     }
 
-    func shouldIncludeBenchmark(_ name: String) throws -> Bool {
-        if try skip.contains(where: { try name.wholeMatch(of: Regex($0)) != nil }) {
+    /// A filter can match the name with or without the tags, so it can select all variants of a benchmark or just one.
+    func shouldIncludeBenchmark(_ benchmark: Benchmark) throws -> Bool {
+        func matches(_ pattern: String) throws -> Bool {
+            let regex = try Regex(pattern)
+            return try regex.wholeMatch(in: benchmark.baseName) != nil || regex.wholeMatch(in: benchmark.name) != nil
+        }
+        if try skip.contains(where: matches) {
             return false
         }
-        return try filter.isEmpty || filter.contains(where: { try name.wholeMatch(of: Regex($0)) != nil })
+        return try filter.isEmpty || filter.contains(where: matches)
     }
 
     mutating func readBaselines() throws {
@@ -403,7 +421,7 @@ struct BenchmarkTool: AsyncParsableCommand {
 
         // run each benchmark for the target as a separate process
         try benchmarks.forEach { benchmark in
-            if try shouldIncludeBenchmark(benchmark.baseName) {
+            if try shouldIncludeBenchmark(benchmark) {
                 let results = try runChild(
                     benchmarkPath: benchmark.executablePath!,
                     benchmarkCommand: command,
@@ -472,6 +490,10 @@ struct BenchmarkTool: AsyncParsableCommand {
             try? toChild.writeEnd.close()
             try? fromChild.readEnd.close()
         }
+
+        // The child must not inherit our ends of the pipes, or it never sees EOF if we are killed.
+        _ = fcntl(toChild.writeEnd.rawValue, F_SETFD, FD_CLOEXEC)
+        _ = fcntl(fromChild.readEnd.rawValue, F_SETFD, FD_CLOEXEC)
 
         let path = FilePath(benchmarkPath)
         var args: [String] = [

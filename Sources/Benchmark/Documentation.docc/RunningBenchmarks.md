@@ -36,6 +36,7 @@ swift package benchmark <command verb> [<options>]
 
 - term `--path <path>`: The path where exported data is stored, default is the current directory ("."). 
 - term `--quiet`: Specifies that output should be suppressed (useful for if you just want to check return code)
+- term `--verbose`: Specifies that `thresholds check` should also print the comparisons that passed, after the ones that failed.
 - term `--scale`: Show the metrics in the scale of the outer loop only (without applying the inner loop scalingFactor to the output)
 - term `--metric`: Specifies that the benchmark run should use a specific metric instead of the ones defined by the benchmarks
 - term `--no-progress`: Specifies that benchmark progress information should not be displayed
@@ -52,6 +53,29 @@ swift package benchmark <command verb> [<options>]
 - term `--allocation-stacks-export-path <path>`: The allocation stack export directory, default is the current directory ("."). Use `stdout` to print only the exported data. Requires `--export-allocation-stacks`.
 - term `--allocation-stack-depth <depth>`: The maximum number of frames captured per allocation stack trace, default is 64.
 - term `--allocation-stack-limit <limit>`: The maximum number of allocation stacks printed per benchmark, `0` for all, default is 20.
+
+### Filtering with regular expressions
+
+`--filter` and `--skip` match the names of benchmarks, and `--target` and `--skip-target` match the names of benchmark targets. All four take a [Swift regular expression](https://developer.apple.com/documentation/swift/regex) that must match the **whole** name, so use `.*` to match a part of it. Put the expression in quotes to keep the shell from expanding it.
+
+| Option | Selects |
+|---|---|
+| `--filter Encode` | Only the benchmark named `Encode` |
+| `--filter "Encode.*"` | Names that start with `Encode`, such as `Encode` and `Encode JSON` |
+| `--filter ".*JSON.*"` | Names that contain `JSON`, such as `Encode JSON` and `Decode JSON` |
+| `--filter "(?i)encode.*"` | Names that start with `encode` in any capitalization |
+| `--filter "JSON \(large\)"` | The benchmark named `JSON (large)`; special characters such as `(`, `)` and `.` need a backslash |
+| `--target ".*Time"` | Benchmark targets with a name that ends with `Time` |
+
+Each option can be used more than once; a name then has to match only one of the expressions. `--skip` and `--skip-target` take precedence over `--filter` and `--target`:
+
+```
+swift package benchmark --filter "Encode.*" --filter "Decode.*" --skip ".*JSON.*"
+```
+
+If a benchmark has tags, the name matches with or without them. For example, `--filter Sized` selects both `Sized (size: 1)` and `Sized (size: 2)`, and `--filter "Sized \(size: 1\)"` selects only the first one. With `--skip-loading-benchmark-targets`, only the name with the tags matches, so use `--filter "Sized.*"` to select both.
+
+`list` always lists all benchmarks of the selected targets, regardless of `--filter` and `--skip`.
 
 ## Usage
 
@@ -99,13 +123,14 @@ OPTIONS:
 --target <target>       Benchmark targets matching the regexp filter that should be run
 --skip-target <skip-target>
 Benchmark targets matching the regexp filter that should be skipped
---format <format>       The output format to use, default is 'text' (values: text, markdown, influx, jmh, histogramEncoded, histogram, histogramSamples, histogramPercentiles, metricP90AbsoluteThresholds)
+--format <format>       The output format to use, default is 'text' (values: text, markdown, influx, jmh, histogramEncoded, histogram, histogramSamples, histogramPercentiles, histogramPercentilesCSV, metricP90AbsoluteThresholds)
 --metric <metric>       Specifies that the benchmark run should use one or more specific metrics instead of the ones defined by the benchmarks. (values: cpuUser, cpuSystem, cpuTotal, wallClock, throughput,
 peakMemoryResident, peakMemoryResidentDelta, peakMemoryVirtual, mallocCountSmall, mallocCountLarge, mallocCountTotal, freeCountTotal, mallocBytesCount, mallocFreeDelta, allocatedResidentMemory,
 memoryLeaked, memoryLeakedBytes, syscalls, contextSwitches, threads, threadsRunning, readSyscalls, writeSyscalls, readBytesLogical, writeBytesLogical, readBytesPhysical, writeBytesPhysical, instructions,
 cycles, retainCount, releaseCount, retainReleaseDelta, custom)
 --path <path>           The path to operate on for data export or threshold operations, default is the current directory (".") for exports and the ("./Thresholds") directory for thresholds. 
 --quiet                 Specifies that output should be suppressed (useful for if you just want to check return code)
+--verbose               Specifies that thresholds check command should also print the comparisons that passed, after the ones that failed.
 --scale                 Specifies that some of the text output should be scaled using the scalingFactor (denoted by '*' in output)
 --time-units <time-units>
 Specifies that time related metrics output should be specified units (values: nanoseconds, microseconds, milliseconds, seconds, kiloseconds, megaseconds)
@@ -231,7 +256,7 @@ swift package benchmark --grouping metric
 
 ### Run targets / benchmarks with regex matching
 ```
-swift package benchmark --target ".*Time" --filter ".*k\." --skip ".*UTC.*" --skip-target ".*Time"
+swift package benchmark --target ".*Time" --filter ".*Clock.*" --skip ".*UTC.*"
 ```
 
 ### List available benchmark targets:

@@ -23,6 +23,13 @@ let help =
     the directory specified by the '--path' option, unless the special 'stdout' path is specified
     in which case output will go to stdout (useful for e.g. baseline 'tsv' format export piped to youplot).
 
+    The --filter, --skip, --target and --skip-target options take a Swift regular expression that must
+    match the whole name, and can be used more than once:
+    --filter "Encode"          only the benchmark named 'Encode'
+    --filter "Encode.*"        names that start with 'Encode'
+    --filter ".*JSON.*"        names that contain 'JSON'
+    --filter "JSON \\(large\\)"  special characters need a backslash
+
     To allow writing to the package directory, you may need to pass the appropriate option to swift package:
     swift package --allow-writing-to-package-directory benchmark <command> <options>
 
@@ -51,13 +58,14 @@ let help =
     --target <target>       Benchmark targets matching the regexp filter that should be run
     --skip-target <skip-target>
                           Benchmark targets matching the regexp filter that should be skipped
-    --format <format>       The output format to use, default is 'text' (values: text, markdown, influx, jmh, jsonSmallerIsBetter, jsonBiggerIsBetter, histogramEncoded, histogram, histogramSamples, histogramPercentiles, metricP90AbsoluteThresholds)
+    --format <format>       The output format to use, default is 'text' (values: text, markdown, influx, jmh, jsonSmallerIsBetter, jsonBiggerIsBetter, histogramEncoded, histogram, histogramSamples, histogramPercentiles, histogramPercentilesCSV, metricP90AbsoluteThresholds)
     --metric <metric>       Specifies that the benchmark run should use one or more specific metrics instead of the ones defined by the benchmarks. (values: cpuUser, cpuSystem, cpuTotal, wallClock, throughput,
                           peakMemoryResident, peakMemoryResidentDelta, peakMemoryVirtual, mallocCountSmall, mallocCountLarge, mallocCountTotal, freeCountTotal, mallocBytesCount, mallocFreeDelta,
                           allocatedResidentMemory, memoryLeaked, memoryLeakedBytes, syscalls, contextSwitches, threads, threadsRunning, readSyscalls, writeSyscalls, readBytesLogical, writeBytesLogical,
                           readBytesPhysical, writeBytesPhysical, instructions, cycles, retainCount, releaseCount, retainReleaseDelta, custom)
     --path <path>           The path to operate on for data export or threshold operations, default is the current directory (".") for exports and the ("./Thresholds") directory for thresholds.
     --quiet                 Specifies that output should be suppressed (useful for if you just want to check return code)
+    --verbose               Specifies that thresholds check command should also print the comparisons that passed, after the ones that failed.
     --scale                 Specifies that some of the text output should be scaled using the scalingFactor (denoted by '*' in output)
     --time-units <time-units>
                           Specifies that time related metrics output should be specified units (values: nanoseconds, microseconds, milliseconds, seconds, kiloseconds, megaseconds)

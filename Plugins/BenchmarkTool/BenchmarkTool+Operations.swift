@@ -149,7 +149,7 @@ extension BenchmarkTool {
 
                 var p90Thresholds: [BenchmarkIdentifier: [BenchmarkMetric: BenchmarkThreshold]] = [:]
                 try benchmarks.forEach { benchmark in
-                    if try shouldIncludeBenchmark(benchmark.baseName) {
+                    if try shouldIncludeBenchmark(benchmark) {
                         if let thresholds = BenchmarkTool.makeBenchmarkThresholds(
                             path: thresholdsPath,
                             benchmarkIdentifier: benchmark.benchmarkIdentifier
@@ -188,7 +188,7 @@ extension BenchmarkTool {
 
                 benchmarks = benchmarks.filter {
                     do {
-                        return try shouldIncludeBenchmark($0.name)
+                        return try shouldIncludeBenchmark($0)
                     } catch {
                         return false
                     }
@@ -238,6 +238,7 @@ extension BenchmarkTool {
                 )
 
                 if deviationResults.regressions.isEmpty && deviationResults.improvements.isEmpty {
+                    printWithinTolerance(deviationResults, baselineName: baselineName)
                     print("The baseline '\(baselineName)' is EQUAL to the defined thresholds.")
                 } else {
                     if !deviationResults.regressions.isEmpty {
@@ -256,6 +257,7 @@ extension BenchmarkTool {
                             deviationTitle: "Deviations better than threshold"
                         )
                     }
+                    printWithinTolerance(deviationResults, baselineName: baselineName)
                     if !deviationResults.regressions.isEmpty {
                         failBenchmark(
                             "The baseline '\(baselineName)' is WORSE than the defined thresholds.",
@@ -344,7 +346,7 @@ extension BenchmarkTool {
 
                     benchmarks = benchmarks.filter {
                         do {
-                            return try shouldIncludeBenchmark($0.name)
+                            return try shouldIncludeBenchmark($0)
                         } catch {
                             return false
                         }
@@ -485,6 +487,16 @@ extension BenchmarkTool {
         case .list:
             break
         }
+    }
+
+    func printWithinTolerance(_ results: BenchmarkResult.ThresholdDeviations, baselineName: String) {
+        guard verbose else { return }
+        prettyPrintDeviation(
+            baselineName: "p90 threshold",
+            comparingBaselineName: baselineName,
+            deviationResults: results.withinTolerance,
+            deviationTitle: "Within threshold"
+        )
     }
 
     func listBenchmarks() throws {

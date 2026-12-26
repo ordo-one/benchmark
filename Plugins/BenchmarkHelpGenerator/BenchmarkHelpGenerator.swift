@@ -89,6 +89,13 @@ struct Benchmark: AsyncParsableCommand {
             the directory specified by the '--path' option, unless the special 'stdout' path is specified
             in which case output will go to stdout (useful for e.g. baseline 'tsv' format export piped to youplot).
 
+            The --filter, --skip, --target and --skip-target options take a Swift regular expression that must
+            match the whole name, and can be used more than once:
+            --filter "Encode"          only the benchmark named 'Encode'
+            --filter "Encode.*"        names that start with 'Encode'
+            --filter ".*JSON.*"        names that contain 'JSON'
+            --filter "JSON \\(large\\)"  special characters need a backslash
+
             To allow writing to the package directory, you may need to pass the appropriate option to swift package:
             swift package --allow-writing-to-package-directory benchmark <command> <options>
             """
@@ -131,6 +138,13 @@ struct Benchmark: AsyncParsableCommand {
         help: "Specifies that output should be suppressed (useful for if you just want to check return code)"
     )
     var quiet: Int
+
+    @Flag(
+        name: .long,
+        help:
+            "Specifies that thresholds check command should also print the comparisons that passed, after the ones that failed."
+    )
+    var verbose = false
 
     @Flag(
         name: .long,
