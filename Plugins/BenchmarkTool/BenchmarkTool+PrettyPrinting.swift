@@ -79,18 +79,24 @@ extension BenchmarkTool {
         return "\(value)"
     }
 
-    private func formatTableEntry(_ base: Int, _ comparison: Int, _ reversePolarity: Bool = false) -> Int {
+    /// The improvement from `base` to `comparison` in percent, or 0 if either of them is 0.
+    private func improvementPercentage(_ base: Double, _ comparison: Double, polarity: BenchmarkMetric.Polarity) -> Int {
         guard comparison != 0, base != 0 else {
             return 0
         }
-        var roundedDiff = 100.0 - (100.0 * Double(comparison) / Double(base))
-        roundedDiff.round(.toNearestOrEven)
-        let diff = Int(roundedDiff)
+        let improvement = 100.0 - (100.0 * comparison / base)
+        return Int((polarity == .prefersLarger ? -improvement : improvement).rounded(.toNearestOrEven))
+    }
 
-        if reversePolarity {
-            return -1 * diff
+    /// The percentiles without the scaling factor, unrounded so that they can be compared exactly.
+    private func unscaledPercentiles(_ result: BenchmarkResult) -> [Double] {
+        let scalingFactor = Double(result.scalingFactor.rawValue)
+        return result.statistics.percentiles().map { value in
+            if result.metric == .throughput {
+                return Double(value) * scalingFactor
+            }
+            return result.metric.useScalingFactor ? Double(value) / scalingFactor : Double(value)
         }
-        return diff
     }
 
     private func printMachine(_ machine: BenchmarkMachine, _ header: String) {
@@ -490,45 +496,19 @@ extension BenchmarkTool {
                                 )
                             )
 
-                            let reversedPolarity = base.metric.polarity == .prefersLarger
+                            let improvements = zip(unscaledPercentiles(base), unscaledPercentiles(result)).map {
+                                improvementPercentage($0, $1, polarity: base.metric.polarity)
+                            }
 
                             var percentageDeltaPercentiles = ScaledResults.Percentiles()
 
-                            percentageDeltaPercentiles.p0 = formatTableEntry(
-                                basePercentiles.p0,
-                                resultPercentiles.p0,
-                                reversedPolarity
-                            )
-                            percentageDeltaPercentiles.p25 = formatTableEntry(
-                                basePercentiles.p25,
-                                resultPercentiles.p25,
-                                reversedPolarity
-                            )
-                            percentageDeltaPercentiles.p50 = formatTableEntry(
-                                basePercentiles.p50,
-                                resultPercentiles.p50,
-                                reversedPolarity
-                            )
-                            percentageDeltaPercentiles.p75 = formatTableEntry(
-                                basePercentiles.p75,
-                                resultPercentiles.p75,
-                                reversedPolarity
-                            )
-                            percentageDeltaPercentiles.p90 = formatTableEntry(
-                                basePercentiles.p90,
-                                resultPercentiles.p90,
-                                reversedPolarity
-                            )
-                            percentageDeltaPercentiles.p99 = formatTableEntry(
-                                basePercentiles.p99,
-                                resultPercentiles.p99,
-                                reversedPolarity
-                            )
-                            percentageDeltaPercentiles.p100 = formatTableEntry(
-                                basePercentiles.p100,
-                                resultPercentiles.p100,
-                                reversedPolarity
-                            )
+                            percentageDeltaPercentiles.p0 = improvements[0]
+                            percentageDeltaPercentiles.p25 = improvements[1]
+                            percentageDeltaPercentiles.p50 = improvements[2]
+                            percentageDeltaPercentiles.p75 = improvements[3]
+                            percentageDeltaPercentiles.p90 = improvements[4]
+                            percentageDeltaPercentiles.p99 = improvements[5]
+                            percentageDeltaPercentiles.p100 = improvements[6]
 
                             scaledResults.append(
                                 ScaledResults(
