@@ -175,6 +175,34 @@ extension BenchmarkTool {
         }
     }
 
+    private func percentilesTSV(_ result: BenchmarkResult) -> String {
+        percentileRows(result).map { "\($0.percentile)\t\($0.value)\n" }.joined()
+    }
+
+    private func percentilesCSV(_ result: BenchmarkResult) -> String {
+        percentileRows(result).map { "\(csvField($0.percentile)),\(csvField($0.value))\n" }.joined()
+    }
+
+    private func percentileRows(_ result: BenchmarkResult) -> [(percentile: String, value: String)] {
+        let header = (
+            percentile: "Percentile",
+            value: "\(result.metric.description) \(result.scaledUnitDescriptionPretty)"
+        )
+        return [header]
+            + (0...100).map { percentile in
+                let value = Int(result.statistics.histogram.valueAtPercentile(Double(percentile)))
+                return (percentile: "\(percentile)", value: "\(result.scale(value))")
+            }
+    }
+
+    /// Quotes a field as RFC 4180 requires; custom metric names can contain any character.
+    private func csvField(_ field: String) -> String {
+        guard field.contains(where: { $0 == "," || $0 == "\"" || $0.isNewline }) else {
+            return field
+        }
+        return "\"\(field.replacingOccurrences(of: "\"", with: "\"\""))\""
+    }
+
     func exportResults(baseline: BenchmarkBaseline) throws {
         let baselineName = baseline.baselineName
         switch format {
@@ -254,29 +282,19 @@ extension BenchmarkTool {
                     }
                 }
             }
-        case .histogramPercentiles:
-            var outputString = ""
+        case .histogramPercentiles, .histogramPercentilesCSV:
+            let isCSV = format == .histogramPercentilesCSV
 
             try baseline.results.forEach { key, results in
                 try results.forEach { values in
-                    let histogram = values.statistics.histogram
-
-                    outputString += "Percentile\t" + "\(values.metric.description) \(values.scaledUnitDescriptionPretty)\n"
-
-                    for percentile in 0...100 {
-                        outputString +=
-                            "\(percentile)\t"
-                            + "\(values.scale(Int(histogram.valueAtPercentile(Double(percentile)))))\n"
-                    }
-
                     let description = values.metric.rawDescription
+                    let fileExtension = isCSV ? "csv" : "tsv"
                     try write(
-                        exportData: "\(outputString)",
+                        exportData: isCSV ? percentilesCSV(values) : percentilesTSV(values),
                         fileName: cleanupStringForShellSafety(
-                            "\(baselineName).\(key.target).\(key.name).\(description).histogram.percentiles.tsv"
+                            "\(baselineName).\(key.target).\(key.name).\(description).histogram.percentiles.\(fileExtension)"
                         )
                     )
-                    outputString = ""
                 }
             }
         case .metricP90AbsoluteThresholds:
