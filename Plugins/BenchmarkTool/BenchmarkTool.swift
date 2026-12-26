@@ -109,6 +109,9 @@ struct BenchmarkTool: AsyncParsableCommand {
     @Flag(name: .long, help: "True if we should suppress output")
     var quiet: Bool = false
 
+    @Flag(name: .long, help: "True if thresholds check should also print the comparisons that passed")
+    var verbose: Bool = false
+
     @Flag(name: .long, help: "True if we should suppress progress in benchmark run")
     var noProgress: Bool = false
 

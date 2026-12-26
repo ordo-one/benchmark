@@ -58,6 +58,7 @@ let help =
                           readBytesPhysical, writeBytesPhysical, instructions, cycles, retainCount, releaseCount, retainReleaseDelta, custom)
     --path <path>           The path to operate on for data export or threshold operations, default is the current directory (".") for exports and the ("./Thresholds") directory for thresholds.
     --quiet                 Specifies that output should be suppressed (useful for if you just want to check return code)
+    --verbose               Specifies that thresholds check command should also print the comparisons that passed, after the ones that failed.
     --scale                 Specifies that some of the text output should be scaled using the scalingFactor (denoted by '*' in output)
     --time-units <time-units>
                           Specifies that time related metrics output should be specified units (values: nanoseconds, microseconds, milliseconds, seconds, kiloseconds, megaseconds)
