@@ -60,6 +60,8 @@ This will perform the following steps for you:
 
 The init command validates that the name you specify isn’t used by any existing target and will not overwrite any existing file with that name in the Benchmarks/ location. 
 
+Don't name a benchmark target `benchmark`, in any capitalization: it clashes with the `Benchmark` library and can fail to link on macOS.
+
 After you’ve created the new target, you can directly run it with e.g.:
 ```bash
 swift package benchmark --target MyNewBenchmarkTarget
