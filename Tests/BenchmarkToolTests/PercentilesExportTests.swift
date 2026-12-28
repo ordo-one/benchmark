@@ -40,9 +40,10 @@ struct PercentilesExportTests {
         ("Cache hits", "Cache hits *"),
     ])
     func quotesCustomMetricNamesInCSV(name: String, field: String) throws {
-        let (_, contents) = try export(format: "histogramPercentilesCSV", metric: .custom(name))
+        let (fileName, contents) = try export(format: "histogramPercentilesCSV", metric: .custom(name))
 
         #expect(contents.hasPrefix("Percentile,\(field)\n0,1\n"))
+        #expect(fileName.contains(where: { $0 == "\"" || $0.isNewline }) == false)
     }
 
     @Test

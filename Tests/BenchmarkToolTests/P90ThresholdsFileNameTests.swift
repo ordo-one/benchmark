@@ -26,6 +26,39 @@ struct P90ThresholdsFileNameTests {
         #expect(BenchmarkTool.p90ThresholdsFileName(for: identifier) == "MyBenchmarks.Decode_COSE_key.p90.json")
     }
 
+    @Test(arguments: [
+        ("Parse (size: 10)", "T.Parse_(size__10).p90.json"),
+        (#"a\b*c?d"e<f>g|h"#, "T.a_b_c_d_e_f_g_h.p90.json"),
+        ("tab\tnewline\n", "T.tab_newline_.p90.json"),
+        ("Größe-1.0 ✅", "T.Größe-1.0_✅.p90.json"),
+    ])
+    func fileNameIsValidOnWindows(name: String, fileName: String) {
+        #expect(BenchmarkTool.p90ThresholdsFileName(for: .init(target: "T", name: name)) == fileName)
+    }
+
+    @Test
+    func readsTheFileThatEarlierVersionsWrote() throws {
+        let identifier = BenchmarkIdentifier(target: "MyBenchmarks", name: "Parse (size: 10)")
+        try withThresholdsDirectory { directory in
+            try write(to: directory.appending(path: "MyBenchmarks.Parse_(size:_10).p90.json"))
+
+            let read = BenchmarkTool.makeBenchmarkThresholds(path: directory.path, benchmarkIdentifier: identifier)
+
+            #expect(isStoredThreshold(read))
+        }
+    }
+
+    @Test
+    func findsBenchmarksSharingAFile() {
+        let identifiers = ["a b", "a/b", "a:b", "c"].map { BenchmarkIdentifier(target: "T", name: $0) }
+        let otherTarget = BenchmarkIdentifier(target: "U", name: "a b")
+
+        let shared = BenchmarkTool.benchmarksSharingThresholdsFile(identifiers + identifiers + [otherTarget])
+
+        #expect(shared.map(\.fileName) == ["T.a_b.p90.json"])
+        #expect(shared.first?.names == ["a b", "a/b", "a:b"])
+    }
+
     @Test
     func readsTheFileThatUpdateWrites() throws {
         try withThresholdsDirectory { directory in

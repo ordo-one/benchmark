@@ -43,10 +43,12 @@ extension BenchmarkTool {
             directory = cwdPath
         }
 
-        // `thresholds update` writes the slugified file name. Fall back to the unslugified one, where a `/`
-        // in the benchmark name is a subdirectory, so thresholds laid out that way to work around #373 still load.
+        // `thresholds update` writes the slugified file name. Fall back to the one that earlier versions wrote, and to
+        // the unslugified one, where a `/` in the benchmark name is a subdirectory, so thresholds laid out that way to
+        // work around #373 still load.
         let fileNames = [
             p90ThresholdsFileName(for: benchmarkIdentifier),
+            legacyP90ThresholdsFileName(for: benchmarkIdentifier),
             "\(benchmarkIdentifier.target).\(benchmarkIdentifier.name).p90.json",
         ]
         for fileName in fileNames {
@@ -60,9 +62,16 @@ extension BenchmarkTool {
     }
 
     /// The name of the p90 thresholds file for a benchmark, as `thresholds update` writes it and `thresholds check` reads it:
-    /// `target.benchmarkName.p90.json`, with `/` and spaces replaced by `_`.
+    /// `target.benchmarkName.p90.json`, with spaces and the characters that Windows doesn't allow replaced by `_`.
     static func p90ThresholdsFileName(for benchmarkIdentifier: BenchmarkIdentifier) -> String {
         cleanupStringForShellSafety("\(benchmarkIdentifier.target).\(benchmarkIdentifier.name).p90.json")
+    }
+
+    /// The name that earlier versions gave the p90 thresholds file, which can be invalid on Windows (#308).
+    static func legacyP90ThresholdsFileName(for benchmarkIdentifier: BenchmarkIdentifier) -> String {
+        "\(benchmarkIdentifier.target).\(benchmarkIdentifier.name).p90.json"
+            .replacingOccurrences(of: "/", with: "_")
+            .replacingOccurrences(of: " ", with: "_")
     }
 
     /// `makeBenchmarkThresholds` is a convenience function for reading p90 static thresholds that previously have been exported with `metricP90AbsoluteThresholds`
